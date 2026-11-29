@@ -45,41 +45,52 @@ export class SelectOptionsQueryDto {
   @IsString()
   excludeIds?: string;
 
-  @ApiPropertyOptional({ description: 'Column name for option value', example: 'id', default: 'id' })
+  @ApiPropertyOptional({
+    description: 'Key of the source the select allows for the option value',
+    example: 'id',
+    default: 'id',
+  })
   @IsOptional()
   @IsString()
   valueKey?: string;
 
-  @ApiPropertyOptional({ description: 'Column name for option label', example: 'name', default: 'name' })
+  @ApiPropertyOptional({
+    description: 'Key of the source the select allows for the option label',
+    example: 'name',
+    default: 'name',
+  })
   @IsOptional()
   @IsString()
   labelKey?: string;
 
-  @ApiPropertyOptional({ description: 'Column name for option description', example: 'description' })
+  @ApiPropertyOptional({
+    description: 'Key of the source the select allows for the option description',
+    example: 'description',
+  })
   @IsOptional()
   @IsString()
   descriptionKey?: string;
 
   @ApiPropertyOptional({
-    description: 'Comma-separated column names to include in option.additionals',
+    description: 'Comma-separated keys of the additionals the select allows',
     example: 'locationName,availableQuantity',
   })
   @IsOptional()
   @IsString()
   additionalKeys?: string;
 
-  @ApiPropertyOptional({ description: 'Column name for group ID', example: 'regionId' })
+  @ApiPropertyOptional({ description: 'Key of the grouping the select allows', example: 'regionId' })
   @IsOptional()
   @IsString()
   groupIdKey?: string;
 
-  @ApiPropertyOptional({ description: 'Column name to sort options by', example: 'name', default: 'name' })
+  @ApiPropertyOptional({ description: 'Key of a sort the select allows', example: 'name' })
   @IsOptional()
   @IsString()
   orderByKey?: string;
 
   @ApiPropertyOptional({
-    description: 'Sort direction for options',
+    description: 'Direction of the requested sort',
     example: 'asc',
     default: 'asc',
     enum: ['asc', 'desc'],

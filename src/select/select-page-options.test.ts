@@ -4,21 +4,40 @@ import { selectPageOptions } from './select-page-options';
 
 describe('selectPageOptions', () => {
   it('carries the paging and search through', () => {
-    assert.deepEqual(
-      selectPageOptions({ search: 'tab', limit: 20, offset: 40, values: 'a,b', excludeIds: 'c', withTotalCount: true }),
-      { search: 'tab', limit: 20, offset: 40, values: 'a,b', excludeIds: 'c', withTotalCount: true },
-    );
+    const options = selectPageOptions({
+      search: 'tab',
+      limit: 20,
+      offset: 40,
+      values: 'a,b',
+      excludeIds: 'c',
+      withTotalCount: true,
+    });
+    assert.equal(options.search, 'tab');
+    assert.equal(options.limit, 20);
+    assert.equal(options.offset, 40);
+    assert.equal(options.values, 'a,b');
+    assert.equal(options.excludeIds, 'c');
+    assert.equal(options.withTotalCount, true);
   });
 
-  it('leaves out the endpoint-owned keys', () => {
-    const query = { search: 'tab', valueKey: 'code', labelKey: 'secret', additionalKeys: 'cost' };
-    assert.deepEqual(Object.keys(selectPageOptions(query)).sort(), [
-      'excludeIds',
-      'limit',
-      'offset',
-      'search',
-      'values',
-      'withTotalCount',
-    ]);
+  it('carries the keys the caller asked for, for the select allow-lists to judge', () => {
+    const options = selectPageOptions({
+      valueKey: 'code',
+      labelKey: 'name',
+      descriptionKey: 'email',
+      groupIdKey: 'categoryId',
+      additionalKeys: 'cost',
+      orderByKey: 'createdAt',
+      orderDirection: 'desc',
+    });
+    assert.deepEqual(options.requested, {
+      valueKey: 'code',
+      labelKey: 'name',
+      descriptionKey: 'email',
+      groupIdKey: 'categoryId',
+      additionalKeys: 'cost',
+      orderByKey: 'createdAt',
+      orderDirection: 'desc',
+    });
   });
 });

@@ -1,15 +1,18 @@
-import type { SQL, Subquery } from 'drizzle-orm';
+import type { Column, GetColumnData, SQL, Subquery } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
+import type { SelectComputedAdditional } from '../computed-additional';
 
 export type SelectAdditionalValue = string | number | boolean | null | object;
 
-export interface SelectQueryOption {
+export type SelectAdditionals = Record<string, SelectAdditionalValue>;
+
+export interface SelectQueryOption<TAdditionals extends object = SelectAdditionals> {
   value: string | number | boolean;
   label: string;
   description?: string;
   // A json/jsonb expression arrives already parsed, so an additional may be an object or array — it is passed
   // through rather than stringified, which would make it unusable
-  additionals?: Record<string, SelectAdditionalValue>;
+  additionals?: TAdditionals;
   groupId?: string | number;
 }
 
@@ -18,8 +21,8 @@ export interface SelectQueryGroup {
   name: string;
 }
 
-export interface SelectQueryResult {
-  options: SelectQueryOption[];
+export interface SelectQueryResult<TAdditionals extends object = SelectAdditionals> {
+  options: SelectQueryOption<TAdditionals>[];
   groups?: SelectQueryGroup[];
   hasMore: boolean;
   totalCount?: number;
@@ -32,28 +35,86 @@ export interface FindForSelectJoin {
   type?: 'left' | 'inner';
 }
 
-export interface FindForSelectConfig {
-  value: string;
-  // A column name (on the table or a join), or an expression for a label built from several columns
-  label: string | SQL;
-  description?: string | SQL;
-  additionalKeys?: string | string[];
-  additionalExpressions?: Record<string, SQL>;
+export type SelectFieldSource = Column | SQL | SQL.Aliased;
+
+export interface SelectFieldChoice<TDefault extends string | null = string> {
+  default: TDefault;
+  allowed: Record<string, SelectFieldSource>;
+}
+
+export interface SelectGroupTable {
+  table: PgTable;
+  id: Column;
+  label: SelectFieldSource;
+}
+
+export interface SelectGrouping {
+  value: SelectFieldSource;
+  groups?: SelectGroupTable | SelectQueryGroup[];
+}
+
+export interface SelectGroupChoice {
+  default: string | null;
+  allowed: Record<string, SelectGrouping>;
+}
+
+export interface SelectRequestedKeys {
+  valueKey?: string;
+  labelKey?: string;
+  descriptionKey?: string;
   groupIdKey?: string;
+  additionalKeys?: string | string[];
+  orderByKey?: string;
+  orderDirection?: 'asc' | 'desc';
+}
+
+export interface FindForSelectAdditionalJoin {
+  table: PgTable | Subquery;
+  on: SQL | undefined;
+}
+
+export type SelectAdditionalDefinition =
+  | SelectFieldSource
+  | { value: SelectFieldSource; join: FindForSelectAdditionalJoin }
+  | SelectComputedAdditional<unknown>;
+
+export type SelectAdditionalDefinitions = Record<string, SelectAdditionalDefinition>;
+
+type SelectAdditionalSourceValue<TSource> = TSource extends Column
+  ? GetColumnData<TSource>
+  : TSource extends SQL<infer TData>
+    ? TData
+    : TSource extends SQL.Aliased<infer TData>
+      ? TData
+      : never;
+
+export type SelectAdditionalsOf<TAllowed extends SelectAdditionalDefinitions> = {
+  [Key in keyof TAllowed]?: TAllowed[Key] extends SelectComputedAdditional<infer TValue>
+    ? TValue
+    : TAllowed[Key] extends { value: infer TSource; join: FindForSelectAdditionalJoin }
+      ? SelectAdditionalSourceValue<TSource> | null
+      : SelectAdditionalSourceValue<TAllowed[Key]>;
+};
+
+export type SelectQueryResultOf<TAllowed extends SelectAdditionalDefinitions> =
+  Record<never, never> extends TAllowed ? SelectQueryResult : SelectQueryResult<SelectAdditionalsOf<TAllowed>>;
+
+export interface FindForSelectConfig<TAllowed extends SelectAdditionalDefinitions = SelectAdditionalDefinitions> {
+  requested?: SelectRequestedKeys;
+  value: SelectFieldChoice;
+  label: SelectFieldChoice;
+  description?: SelectFieldChoice<string | null>;
+  groupId?: SelectGroupChoice;
+  allowedAdditionals?: TAllowed;
   search?: string;
   searchKeys?: string[];
   limit?: number;
   offset?: number;
   where?: Record<string, unknown>;
-  orderByKey?: string;
-  orderDirection?: 'asc' | 'desc';
   orderBy?: Record<string, 'asc' | 'desc'>;
-  groups?: SelectQueryGroup[];
+  allowedOrderBy?: Record<string, SelectFieldSource>;
   values?: string | (string | number | boolean)[];
   excludeIds?: string | (string | number | boolean)[];
-  groupTable?: PgTable;
-  groupLabelKey?: string;
-  groupTableIdKey?: string;
   joins?: FindForSelectJoin[];
   conditions?: SQL[];
   distinct?: boolean;

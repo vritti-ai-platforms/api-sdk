@@ -4,9 +4,22 @@ export interface NatsHeaders {
   siteId: string;
   legalEntityId: string;
   siteGroupId: string;
+  purchasingOrgId: string;
+  purchasingOrgIds: string;
+  purchasingGroupIds: string;
   siteIds: string;
+  siteContexts: string;
   siteTimezone: string;
   leCurrencyCode: string;
+}
+
+// A site of the request's workspace with the legal entity it belongs to, carried in `siteContexts` so a workspace
+// spanning legal entities (a purchasing organization) knows each site's LE, currency and timezone
+export interface NatsSiteContext {
+  siteId: string;
+  legalEntityId: string;
+  currencyCode: string;
+  timezone: string;
 }
 
 // The single source of truth for context transport, both directions. Adding a field means
@@ -17,7 +30,11 @@ export const NATS_HEADER_KEYS = {
   siteId: 'x-site-id',
   legalEntityId: 'x-le-id',
   siteGroupId: 'x-sg-id',
+  purchasingOrgId: 'x-po-id',
+  purchasingOrgIds: 'x-po-ids',
+  purchasingGroupIds: 'x-pgrp-ids',
   siteIds: 'x-site-ids',
+  siteContexts: 'x-site-contexts',
   siteTimezone: 'x-site-timezone',
   leCurrencyCode: 'x-le-currency-code',
 } as const satisfies Record<keyof NatsHeaders, string>;
@@ -61,4 +78,31 @@ export function parseNatsHeaders(headers: unknown): NatsHeaders | null {
     parsed[field] = getHeader(headers, key) || HEADER_FALLBACKS[field] || '';
   }
   return parsed;
+}
+
+// Encodes site contexts for the `siteContexts` header
+export function encodeSiteContexts(sites: NatsSiteContext[]): string {
+  return sites.length ? JSON.stringify(sites) : '';
+}
+
+// Decodes the `siteContexts` header; an absent header is no sites, and one that is not a list of site contexts throws
+export function parseSiteContexts(value: string | undefined): NatsSiteContext[] {
+  if (!value) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    throw new Error('The siteContexts header is not JSON.');
+  }
+  if (!Array.isArray(parsed) || !parsed.every(isSiteContext)) {
+    throw new Error('The siteContexts header is not a list of site contexts.');
+  }
+  return parsed;
+}
+
+// Whether a decoded value carries every field of a site context as a string
+function isSiteContext(value: unknown): value is NatsSiteContext {
+  if (typeof value !== 'object' || value === null) return false;
+  const site = value as Record<string, unknown>;
+  return ['siteId', 'legalEntityId', 'currencyCode', 'timezone'].every((field) => typeof site[field] === 'string');
 }

@@ -11,7 +11,7 @@ import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'nod
  * Fixed and shared so a signer and a verifier can never disagree about it, and so the
  * discouraged multi-header case is deterministic rather than ambiguous.
  */
-export const WORKSPACE_HEADER_ORDER = ['x-site-id', 'x-sg-id', 'x-le-id', 'x-org-id'] as const;
+export const WORKSPACE_HEADER_ORDER = ['x-site-id', 'x-po-id', 'x-sg-id', 'x-le-id', 'x-org-id'] as const;
 
 export interface RequestCanonicalInput {
   method: string;

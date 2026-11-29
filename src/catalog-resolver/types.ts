@@ -92,7 +92,7 @@ export interface SnapshotMicrofrontends {
   web?: SnapshotMicrofrontendWeb;
   mobile?: SnapshotMicrofrontendMobile;
 }
-export type ScopeType = 'ORG' | 'LE' | 'SITE_GROUP' | 'SITE';
+export type ScopeType = 'ORG' | 'LE' | 'PURCHASING_ORG' | 'SITE_GROUP' | 'SITE';
 export type SiteType = 'OUTLET' | 'WAREHOUSE' | 'PRODUCTION';
 export const SITE_TYPES: SiteType[] = ['OUTLET', 'WAREHOUSE', 'PRODUCTION'];
 // External services a feature can depend on — the org must have the service provisioned before the feature

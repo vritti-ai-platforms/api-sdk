@@ -15,14 +15,29 @@ import {
   is,
   notInArray,
   or,
-  type SQL,
+  SQL,
   type Subquery,
   sql,
 } from 'drizzle-orm';
 import type { PgColumn, PgSequence, PgTable, SelectedFields } from 'drizzle-orm/pg-core';
 import type { AnyPgAsyncSelect } from 'drizzle-orm/pg-core/async';
 import { PgViewBase } from 'drizzle-orm/pg-core/view-base';
-import type { FindForSelectConfig, SelectAdditionalValue, SelectQueryResult } from '../../select';
+import { BadRequestException } from '../../exceptions/bad-request.exception';
+import type {
+  FindForSelectAdditionalJoin,
+  FindForSelectConfig,
+  SelectAdditionalDefinition,
+  SelectAdditionalDefinitions,
+  SelectAdditionalValue,
+  SelectFieldChoice,
+  SelectFieldSource,
+  SelectGroupChoice,
+  SelectGrouping,
+  SelectQueryGroup,
+  SelectQueryResult,
+  SelectQueryResultOf,
+} from '../../select';
+import { isComputedAdditional } from '../../select/computed-additional';
 import type { TypedDrizzleClient } from '../schema.registry';
 import { PrimaryDatabaseService } from '../services/primary-database.service';
 
@@ -456,9 +471,30 @@ export abstract class PrimaryBaseRepository<
     return this.database.runInTransaction(async () => callback(this.database.drizzleClient));
   }
 
-  // Finds records formatted as select dropdown options with optional search, pagination, and grouping
-  async findForSelect(config: FindForSelectConfig): Promise<SelectQueryResult> {
+  // Finds records formatted as select dropdown options with optional search, pagination, and grouping. Every field a
+  // caller can shape is an allow-list the select declares, and the options' additionals are typed by allowedAdditionals
+  async findForSelect<const TAllowed extends SelectAdditionalDefinitions = Record<never, never>>(
+    config: FindForSelectConfig<TAllowed>,
+  ): Promise<SelectQueryResultOf<TAllowed>> {
+    return (await this.selectOptions(config)) as SelectQueryResultOf<TAllowed>;
+  }
+
+  // The options of a select: each field from the allowed source the caller named, only the requested allowed
+  // additionals, and the names of the groups the options fall in
+  private async selectOptions(config: FindForSelectConfig): Promise<SelectQueryResult> {
     this.logger.debug('Finding records for select dropdown');
+
+    const requested = config.requested ?? {};
+    const valueSource = pickSelectSource('value', config.value, requested.valueKey);
+    const labelSource = pickSelectSource('label', config.label, requested.labelKey);
+    if (!valueSource || !labelSource) throw new Error('A select needs a value and a label.');
+    const descriptionSource = pickSelectSource('description', config.description, requested.descriptionKey);
+    const grouping = pickSelectGrouping(config.groupId, requested.groupIdKey);
+    const additionals = pickSelectAdditionals(config.allowedAdditionals, requested.additionalKeys);
+    const requestedSort = pickSelectSort(config.allowedOrderBy, requested.orderByKey);
+    if (config.distinct && Object.keys(config.allowedOrderBy ?? {}).length > 0) {
+      throw new Error('A distinct select cannot offer sorts: SELECT DISTINCT orders only by what it selects.');
+    }
 
     // Use selectDistinct when deduplication is needed (e.g., distinct app codes across versions)
     const selectFn = config.distinct ? this.db.selectDistinct.bind(this.db) : this.db.select.bind(this.db);
@@ -473,26 +509,10 @@ export abstract class PrimaryBaseRepository<
       totalCount: number;
     }
 
-    // Parse values from CSV string or use array as-is
-    const parsedValues =
-      typeof config.values === 'string'
-        ? config.values
-            .split(',')
-            .map((v) => v.trim())
-            .filter(Boolean)
-        : config.values;
-
-    // Parse excludeIds from CSV string or use array as-is
-    const parsedExcludeIds =
-      typeof config.excludeIds === 'string'
-        ? config.excludeIds
-            .split(',')
-            .map((v) => v.trim())
-            .filter(Boolean)
-        : (config.excludeIds ?? []);
+    const parsedValues = splitSelectList(config.values);
+    const parsedExcludeIds = splitSelectList(config.excludeIds) ?? [];
 
     const tableColumns = this.table as unknown as Record<string, PgColumn>;
-
     const joinTables = config.joins?.map((join) => join.table as unknown as Record<string, PgColumn>) ?? [];
     const resolveColumn = (key: string): PgColumn | undefined => {
       if (tableColumns[key]) return tableColumns[key];
@@ -502,40 +522,39 @@ export abstract class PrimaryBaseRepository<
       return undefined;
     };
 
-    const valueCol = resolveColumn(config.value);
-    if (!valueCol) throw new Error(`Column '${config.value}' not found in table '${this.tableName}' or its joins`);
-
-    // A label or description names a column, or is an expression over the table and its joins
-    const resolveField = (field: string | SQL): PgColumn | SQL | undefined =>
-      typeof field === 'string' ? resolveColumn(field) : field;
-
-    const labelCol = resolveField(config.label);
-    if (!labelCol) throw new Error(`Column '${config.label}' not found in table '${this.tableName}' or its joins`);
-
-    const descriptionCol = config.description ? resolveField(config.description) : undefined;
-
     // The selector's scope — equality on a column of the table or a join, plus raw conditions — bounds both the search
     // and the lookup of already-picked values, so a picked value outside the scope is never resolved
     const scopeConditions: SQL[] = [];
     for (const [field, val] of Object.entries(config.where ?? {})) {
       const column = resolveColumn(field);
-      if (column) scopeConditions.push(eq(column, val));
+      if (!column) throw new Error(`Where column '${field}' not found in table '${this.tableName}' or its joins`);
+      scopeConditions.push(eq(column, val));
     }
     scopeConditions.push(...(config.conditions ?? []));
 
-    const parseKeys = (input?: string | string[]): string[] => {
-      if (!input) return [];
-      const values = Array.isArray(input) ? input : input.split(',');
-      return values.map((v) => v.trim()).filter(Boolean);
-    };
-    const additionalKeys = parseKeys(config.additionalKeys);
-    const additionalEntries: { key: string; expr: PgColumn | SQL }[] = [
-      ...additionalKeys
-        .map((key) => ({ key, expr: resolveColumn(key) as PgColumn | undefined }))
-        .filter((e): e is { key: string; expr: PgColumn } => Boolean(e.expr)),
-      ...Object.entries(config.additionalExpressions ?? {}).map(([key, expr]) => ({ key, expr })),
-    ];
     const additionalAlias = (key: string) => `__additional_${key}`;
+    const selectFields: Record<string, SelectFieldSource> = { value: valueSource, label: labelSource };
+    if (descriptionSource) selectFields.description = descriptionSource;
+    if (grouping) selectFields.groupId = grouping.value;
+    for (const entry of additionals.entries) {
+      selectFields[additionalAlias(entry.key)] = entry.source;
+    }
+
+    const baseJoinTables = new Set<unknown>(config.joins?.map((join) => join.table));
+    const joinedSelect = (fields: Record<string, SelectFieldSource>) => {
+      let query = selectFn(fields as SelectedFields)
+        .from(this.table as PgTable)
+        .$dynamic();
+      for (const join of config.joins ?? []) {
+        query = join.type === 'inner' ? query.innerJoin(join.table, join.on) : query.leftJoin(join.table, join.on);
+      }
+      for (const join of additionals.joins) {
+        if (baseJoinTables.has(join.table)) continue;
+        query = query.leftJoin(join.table, join.on);
+      }
+      return query;
+    };
+
     // Driver-parsed json passes through untouched; only a value with no JSON shape (a Date, a Buffer) is stringified
     const isSelectAdditionalValue = (value: unknown): value is SelectAdditionalValue =>
       value === null ||
@@ -545,123 +564,79 @@ export abstract class PrimaryBaseRepository<
       Array.isArray(value) ||
       (typeof value === 'object' && value.constructor === Object);
 
+    const toOption = (row: SelectRow) => ({
+      value: row.value,
+      label: String(row.label),
+      ...(descriptionSource && row.description != null ? { description: String(row.description) } : {}),
+      ...(grouping && row.groupId != null ? { groupId: row.groupId } : {}),
+      ...(additionals.entries.length > 0
+        ? {
+            additionals: additionals.entries.reduce<Record<string, SelectAdditionalValue>>((acc, entry) => {
+              const value = (row as unknown as Record<string, unknown>)[additionalAlias(entry.key)];
+              if (value !== undefined) {
+                acc[entry.key] = isSelectAdditionalValue(value) ? value : String(value);
+              }
+              return acc;
+            }, {}),
+          }
+        : {}),
+    });
+
     // When values are provided, fetch those specific options by value (skip search/pagination)
     if (parsedValues && parsedValues.length > 0) {
-      const selectCols: Record<string, PgColumn | SQL> = { value: valueCol, label: labelCol };
-      if (descriptionCol) selectCols.description = descriptionCol;
-      if (config.groupIdKey) {
-        const groupIdCol = resolveColumn(config.groupIdKey);
-        if (groupIdCol) selectCols.groupId = groupIdCol;
-      }
-      for (const entry of additionalEntries) {
-        selectCols[additionalAlias(entry.key)] = entry.expr;
-      }
-
-      let valuesQuery = selectFn(selectCols as SelectedFields)
-        .from(this.table as PgTable)
-        .$dynamic();
-
-      if (config.joins) {
-        for (const join of config.joins) {
-          if (join.type === 'inner') {
-            valuesQuery = valuesQuery.innerJoin(join.table, join.on);
-          } else {
-            valuesQuery = valuesQuery.leftJoin(join.table, join.on);
-          }
-        }
-      }
-
-      const rows = await valuesQuery.where(and(inArray(valueCol, parsedValues), ...scopeConditions));
-
-      return {
-        options: (rows as unknown as SelectRow[]).map((row) => ({
-          value: row.value,
-          label: String(row.label),
-          ...(descriptionCol && row.description != null ? { description: String(row.description) } : {}),
-          ...(config.groupIdKey && row.groupId != null ? { groupId: row.groupId } : {}),
-          ...(additionalEntries.length > 0
-            ? {
-                additionals: additionalEntries.reduce<Record<string, SelectAdditionalValue>>((acc, entry) => {
-                  const value = (row as unknown as Record<string, unknown>)[additionalAlias(entry.key)];
-                  if (value !== undefined) {
-                    acc[entry.key] = isSelectAdditionalValue(value) ? value : String(value);
-                  }
-                  return acc;
-                }, {}),
-              }
-            : {}),
-        })),
-        hasMore: false,
-        ...(config.groups ? { groups: config.groups } : {}),
-      };
+      const rows = await joinedSelect(selectFields).where(
+        and(inArray(valueSource as PgColumn, parsedValues), ...scopeConditions),
+      );
+      const options = (rows as unknown as SelectRow[]).map(toOption);
+      const groups = grouping ? await this.selectGroups(grouping, options) : undefined;
+      return { options, hasMore: false, ...(groups ? { groups } : {}) };
     }
 
     // One row past the page tells whether there is a next one. The total is counted only on request: a count over every
     // match is a full pass, and a window count also makes Postgres work out each match's selected expressions before the
     // limit instead of after it. A window count runs before DISTINCT, so a distinct select counts in a separate query
     const countByWindow = config.withTotalCount && !config.distinct;
-    const selectFields: Record<string, PgColumn | SQL> = {
-      value: valueCol,
-      label: labelCol,
+    const pageFields: Record<string, SelectFieldSource> = {
+      ...selectFields,
       ...(countByWindow ? { totalCount: sql<number>`count(*) over()`.mapWith(Number) } : {}),
     };
-    if (descriptionCol) selectFields.description = descriptionCol;
-    if (config.groupIdKey) {
-      const groupIdCol = resolveColumn(config.groupIdKey);
-      if (groupIdCol) selectFields.groupId = groupIdCol;
-    }
-    for (const entry of additionalEntries) {
-      selectFields[additionalAlias(entry.key)] = entry.expr;
-    }
 
     const conditions: SQL[] = [];
-    // Search matches the label unless the caller names the columns, which may sit on a joined table
     if (config.search) {
-      const searchCols = config.searchKeys?.length
+      const searchSources: SelectFieldSource[] = config.searchKeys?.length
         ? config.searchKeys.map((key) => {
             const col = resolveColumn(key);
             if (!col) throw new Error(`Search column '${key}' not found in table '${this.tableName}' or its joins`);
             return col;
           })
-        : [labelCol];
-      const matches = searchCols.map((col) => ilike(col, `%${config.search}%`));
+        : [labelSource];
+      const matches = searchSources.map((source) => ilike(source as PgColumn, `%${config.search}%`));
       conditions.push(or(...matches) as SQL);
     }
     if (parsedExcludeIds.length > 0) {
-      conditions.push(notInArray(valueCol, parsedExcludeIds));
+      conditions.push(notInArray(valueSource as PgColumn, parsedExcludeIds));
     }
     conditions.push(...scopeConditions);
 
-    // Every sort key in order — orderByKey alone, else each orderBy entry; a key may name a joined table's column, and
-    // an unknown key sorts by the label
-    const sortKeys: [string, 'asc' | 'desc'][] = config.orderByKey
-      ? [[config.orderByKey, config.orderDirection ?? 'asc']]
-      : Object.entries(config.orderBy ?? {});
-    const sortClauses = sortKeys.map(([key, direction]) => {
-      const column = resolveColumn(key) ?? labelCol;
+    const orderClauses: SQL[] = [];
+    if (grouping) orderClauses.push(asc(grouping.value));
+    if (requestedSort) {
+      orderClauses.push(requested.orderDirection === 'desc' ? desc(requestedSort) : asc(requestedSort));
+    }
+    const sortClauses = Object.entries(config.orderBy ?? {}).map(([key, direction]) => {
+      const column = resolveColumn(key);
+      if (!column) throw new Error(`Sort column '${key}' not found in table '${this.tableName}' or its joins`);
       return direction === 'desc' ? desc(column) : asc(column);
     });
+    orderClauses.push(...(sortClauses.length > 0 ? sortClauses : [asc(labelSource)]));
     const limit = Number(config.limit) || 20;
     const offset = Number(config.offset) || 0;
 
     // The options' rows: the table with its joins, narrowed by the search, the exclusions and the scope
     const filteredSelect = () => {
-      let filtered = selectFn(selectFields as SelectedFields)
-        .from(this.table as PgTable)
-        .$dynamic();
-      for (const join of config.joins ?? []) {
-        filtered =
-          join.type === 'inner' ? filtered.innerJoin(join.table, join.on) : filtered.leftJoin(join.table, join.on);
-      }
+      const filtered = joinedSelect(pageFields);
       return conditions.length > 0 ? filtered.where(and(...conditions) as SQL) : filtered;
     };
-
-    const orderClauses: SQL[] = [];
-    if (config.groupIdKey) {
-      const groupIdCol = resolveColumn(config.groupIdKey);
-      if (groupIdCol) orderClauses.push(asc(groupIdCol));
-    }
-    orderClauses.push(...(sortClauses.length > 0 ? sortClauses : [asc(labelCol)]));
 
     const [pageAndOne, distinctCount] = await Promise.all([
       filteredSelect()
@@ -680,52 +655,177 @@ export abstract class PrimaryBaseRepository<
         ? ((pageAndOne[0] as unknown as SelectRowWithCount | undefined)?.totalCount ?? 0)
         : undefined;
 
-    const options = (rows as unknown as SelectRow[]).map((row) => ({
-      value: row.value,
-      label: String(row.label),
-      ...(descriptionCol && row.description != null ? { description: String(row.description) } : {}),
-      ...(config.groupIdKey && row.groupId != null ? { groupId: row.groupId } : {}),
-      ...(additionalEntries.length > 0
-        ? {
-            additionals: additionalEntries.reduce<Record<string, SelectAdditionalValue>>((acc, entry) => {
-              const value = (row as unknown as Record<string, unknown>)[additionalAlias(entry.key)];
-              if (value !== undefined) {
-                acc[entry.key] = isSelectAdditionalValue(value) ? value : String(value);
-              }
-              return acc;
-            }, {}),
-          }
-        : {}),
-    }));
-
-    // Auto-resolve groups from groupTable when provided
-    let resolvedGroups = config.groups;
-
-    if (config.groupTable && config.groupIdKey) {
-      const groupTableColumns = config.groupTable as unknown as Record<string, PgColumn>;
-      const groupIdKey = config.groupTableIdKey ?? 'id';
-      const groupNameKey = config.groupLabelKey ?? 'name';
-      const groupIdCol = groupTableColumns[groupIdKey];
-      if (!groupIdCol) throw new Error(`Column '${groupIdKey}' not found in group table`);
-      const groupNameCol = groupTableColumns[groupNameKey];
-      if (!groupNameCol) throw new Error(`Column '${groupNameKey}' not found in group table`);
-
-      const groupRows = await this.db
-        .select({ id: groupIdCol, name: groupNameCol } as SelectedFields)
-        .from(config.groupTable)
-        .orderBy(asc(groupNameCol));
-
-      resolvedGroups = (groupRows as unknown as Array<{ id: string | number; name: string }>).map((r) => ({
-        id: r.id,
-        name: String(r.name),
-      }));
-    }
+    const options = (rows as unknown as SelectRow[]).map(toOption);
+    const groups = grouping ? await this.selectGroups(grouping, options) : undefined;
 
     return {
       options,
       hasMore,
       ...(totalCount !== undefined ? { totalCount } : {}),
-      ...(resolvedGroups ? { groups: resolvedGroups } : {}),
+      ...(groups ? { groups } : {}),
     };
   }
+
+  // The names of the groups the options fall in — read from the grouping's table for just those groups, or kept from its
+  // fixed list; none when the grouping has no names
+  private async selectGroups(
+    grouping: SelectGrouping,
+    options: { groupId?: string | number }[],
+  ): Promise<SelectQueryGroup[] | undefined> {
+    if (!grouping.groups) return undefined;
+    const groupIds = [...new Set(options.flatMap((option) => (option.groupId == null ? [] : [option.groupId])))];
+    if (Array.isArray(grouping.groups)) {
+      const present = new Set(groupIds.map(String));
+      return grouping.groups.filter((group) => present.has(String(group.id)));
+    }
+    if (groupIds.length === 0) return [];
+    const { table, id, label } = grouping.groups;
+    const rows = await this.db
+      .select({ id, name: label } as unknown as SelectedFields)
+      .from(table)
+      .where(inArray(id, groupIds))
+      .orderBy(asc(label));
+    return (rows as unknown as { id: string | number; name: unknown }[]).map((row) => ({
+      id: row.id,
+      name: String(row.name),
+    }));
+  }
+}
+
+// A comma-separated list from a query, or an array as given
+function splitSelectList(input: string | (string | number | boolean)[] | undefined) {
+  if (input === undefined) return undefined;
+  return typeof input === 'string'
+    ? input
+        .split(',')
+        .map((value) => value.trim())
+        .filter(Boolean)
+    : input;
+}
+
+// The source a field is filled from: the one the caller named, else the field's default, which must be allowed. Naming
+// a source the select does not allow — or any source for a field the select does not have — is a bad request
+function pickSelectSource(
+  field: 'value' | 'label' | 'description',
+  choice: SelectFieldChoice<string | null> | undefined,
+  key: string | undefined,
+): SelectFieldSource | undefined {
+  const named = key || undefined;
+  if (!choice) {
+    if (named) throw new BadRequestException(`This select has no ${field} to choose; leave ${field}Key out.`);
+    return undefined;
+  }
+  const sources = new Map(Object.entries(choice.allowed));
+  if (choice.default !== null && !sources.has(choice.default)) {
+    throw new Error(`The ${field} default '${choice.default}' is not among the select's allowed ${field} sources.`);
+  }
+  const picked = named ?? choice.default;
+  if (picked === null) return undefined;
+  const source = sources.get(picked);
+  if (!source) {
+    throw new BadRequestException(
+      `Unknown ${field} '${picked}'; this select offers ${[...sources.keys()].join(', ') || 'none'}.`,
+    );
+  }
+  return selectExpression(source);
+}
+
+// The grouping the caller named, else the select's default one; naming one the select does not allow is a bad request
+function pickSelectGrouping(
+  choice: SelectGroupChoice | undefined,
+  key: string | undefined,
+): SelectGrouping | undefined {
+  const named = key || undefined;
+  if (!choice) {
+    if (named) throw new BadRequestException('This select has no grouping to choose; leave groupIdKey out.');
+    return undefined;
+  }
+  const groupings = new Map(Object.entries(choice.allowed));
+  if (choice.default !== null && !groupings.has(choice.default)) {
+    throw new Error(`The grouping default '${choice.default}' is not among the select's allowed groupings.`);
+  }
+  const picked = named ?? choice.default;
+  if (picked === null) return undefined;
+  const grouping = groupings.get(picked);
+  if (!grouping) {
+    throw new BadRequestException(
+      `Unknown grouping '${picked}'; this select offers ${[...groupings.keys()].join(', ') || 'none'}.`,
+    );
+  }
+  return { ...grouping, value: selectExpression(grouping.value) };
+}
+
+// The allowed additionals the caller asked for, each with the source to select, and the joins they read through (each
+// once); asking for an additional the select does not allow is a bad request
+function pickSelectAdditionals(
+  allowed: SelectAdditionalDefinitions | undefined,
+  input: string | string[] | undefined,
+): { entries: { key: string; source: SelectFieldSource }[]; joins: FindForSelectAdditionalJoin[] } {
+  const keys = [
+    ...new Set((Array.isArray(input) ? input : (input ?? '').split(',')).map((key) => key.trim()).filter(Boolean)),
+  ];
+  const definitions = new Map(Object.entries(allowed ?? {}));
+  const unknown = keys.filter((key) => !definitions.has(key));
+  if (unknown.length > 0) {
+    throw new BadRequestException(
+      `Unknown additional ${unknown.map((key) => `'${key}'`).join(', ')}; this select returns ${
+        definitions.size > 0 ? [...definitions.keys()].join(', ') : 'no additionals'
+      }.`,
+    );
+  }
+
+  const wanted = new Set(keys);
+  for (const key of keys) {
+    const definition = definitions.get(key);
+    if (!isComputedAdditional(definition)) continue;
+    for (const needed of definition.needs) {
+      if (!definitions.has(needed) || isComputedAdditional(definitions.get(needed))) {
+        throw new Error(
+          `The computed additional '${key}' needs '${needed}', which is not an allowed selected additional.`,
+        );
+      }
+      wanted.add(needed);
+    }
+  }
+  const joins = new Map<unknown, FindForSelectAdditionalJoin>();
+  const entries = [...definitions]
+    .filter(([key, definition]) => wanted.has(key) && !isComputedAdditional(definition))
+    .map(([key, definition]) => {
+      if (!isJoinedAdditional(definition)) return { key, source: selectExpression(definition as SelectFieldSource) };
+      if (!joins.has(definition.join.table)) joins.set(definition.join.table, definition.join);
+      return { key, source: selectExpression(definition.value) };
+    });
+  return { entries, joins: [...joins.values()] };
+}
+
+// The sort the caller asked for by orderByKey, from the sorts the select allows; none when the caller asked for none
+function pickSelectSort(
+  allowed: Record<string, SelectFieldSource> | undefined,
+  key: string | undefined,
+): SelectFieldSource | undefined {
+  const named = key || undefined;
+  if (!named) return undefined;
+  const sorts = new Map(Object.entries(allowed ?? {}));
+  const sort = sorts.get(named);
+  if (!sort) {
+    throw new BadRequestException(
+      `Unknown sort '${named}'; this select sorts by ${sorts.size > 0 ? [...sorts.keys()].join(', ') : 'its own order only'}.`,
+    );
+  }
+  return selectExpression(sort);
+}
+
+// The expression a source stands for in a query: an expression given its own alias is read through its SQL, since the
+// alias alone means nothing in WHERE or ORDER BY; a subquery's field keeps its alias, which names its column there
+function selectExpression(source: SelectFieldSource): SelectFieldSource {
+  if (!is(source, SQL.Aliased)) return source;
+  return (source as SQL.Aliased & { isSelectionField?: boolean }).isSelectionField ? source : source.sql;
+}
+
+// An additional read through a join is the { value, join } pair; anything else — a column, an expression, an aliased
+// subquery field — is selected as it is
+function isJoinedAdditional(
+  definition: SelectAdditionalDefinition,
+): definition is { value: SelectFieldSource; join: FindForSelectAdditionalJoin } {
+  return typeof definition === 'object' && definition !== null && 'join' in definition && 'value' in definition;
 }
