@@ -13,10 +13,11 @@ export { type SelectPageOptions, selectPageOptions } from './select-page-options
 export type {
   FindForSelectAdditionalJoin,
   FindForSelectConfig,
-  FindForSelectJoin,
+  RepositoryJoin,
   SelectAdditionalDefinition,
   SelectAdditionalDefinitions,
   SelectAdditionals,
+  SelectAdditionalsChoice,
   SelectAdditionalsOf,
   SelectAdditionalValue,
   SelectFieldChoice,
@@ -29,4 +30,8 @@ export type {
   SelectQueryResult,
   SelectQueryResultOf,
   SelectRequestedKeys,
+  SelectSort,
+  SelectSortChoice,
+  SelectSortColumn,
+  SelectSortDirection,
 } from './types/select-query.types';

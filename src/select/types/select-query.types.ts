@@ -28,11 +28,14 @@ export interface SelectQueryResult<TAdditionals extends object = SelectAdditiona
   totalCount?: number;
 }
 
-// One join of a select: a table, or a subquery such as an aggregate per row of the table
-export interface FindForSelectJoin {
+// One join of a repository read: a table, or a subquery such as an aggregate per row of the table; a left join unless
+// `type` says inner. Joins apply in the order given, so a lateral subquery may read the table and every join before it,
+// and joins on true when it has no condition
+export interface RepositoryJoin {
   table: PgTable | Subquery;
   on: SQL | undefined;
   type?: 'left' | 'inner';
+  lateral?: boolean;
 }
 
 export type SelectFieldSource = Column | SQL | SQL.Aliased;
@@ -40,6 +43,21 @@ export type SelectFieldSource = Column | SQL | SQL.Aliased;
 export interface SelectFieldChoice<TDefault extends string | null = string> {
   default: TDefault;
   allowed: Record<string, SelectFieldSource>;
+}
+
+export type SelectSortDirection = 'asc' | 'desc';
+
+export type SelectSortColumn = SelectFieldSource | { by: SelectFieldSource; direction: SelectSortDirection };
+
+export type SelectSort = SelectSortColumn | readonly SelectSortColumn[];
+
+export interface SelectSortChoice {
+  default: string;
+  allowed: Record<string, SelectSort>;
+}
+
+export interface SelectAdditionalsChoice<TAllowed extends SelectAdditionalDefinitions = SelectAdditionalDefinitions> {
+  allowed: TAllowed;
 }
 
 export interface SelectGroupTable {
@@ -65,12 +83,13 @@ export interface SelectRequestedKeys {
   groupIdKey?: string;
   additionalKeys?: string | string[];
   orderByKey?: string;
-  orderDirection?: 'asc' | 'desc';
+  orderDirection?: SelectSortDirection;
 }
 
 export interface FindForSelectAdditionalJoin {
   table: PgTable | Subquery;
   on: SQL | undefined;
+  lateral?: boolean;
 }
 
 export type SelectAdditionalDefinition =
@@ -105,17 +124,16 @@ export interface FindForSelectConfig<TAllowed extends SelectAdditionalDefinition
   label: SelectFieldChoice;
   description?: SelectFieldChoice<string | null>;
   groupId?: SelectGroupChoice;
-  allowedAdditionals?: TAllowed;
+  additionals?: SelectAdditionalsChoice<TAllowed>;
+  orderBy: SelectSortChoice;
   search?: string;
   searchKeys?: string[];
   limit?: number;
   offset?: number;
   where?: Record<string, unknown>;
-  orderBy?: Record<string, 'asc' | 'desc'>;
-  allowedOrderBy?: Record<string, SelectFieldSource>;
   values?: string | (string | number | boolean)[];
   excludeIds?: string | (string | number | boolean)[];
-  joins?: FindForSelectJoin[];
+  joins?: RepositoryJoin[];
   conditions?: SQL[];
   distinct?: boolean;
   // Counts every matching option into totalCount; off by default, since the count adds a full pass over the matches

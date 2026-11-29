@@ -2,6 +2,7 @@ import { featureAppliesAtNode, isPlanMember, isSiteLockedOnPlatform } from './ca
 import {
   API_BUCKETS,
   type ApiSurface,
+  type PermissionGroupRef,
   type PlatformBucket,
   type ScopeType,
   type SiteType,
@@ -23,6 +24,7 @@ export interface SiteMatrixPermission {
   code: string;
   label: string;
   dependsOn: string[];
+  group?: PermissionGroupRef;
   web: SiteMatrixCell | null;
   mobile: SiteMatrixCell | null;
   graphql: SiteMatrixCell | null;

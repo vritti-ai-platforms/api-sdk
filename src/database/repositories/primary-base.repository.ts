@@ -26,6 +26,7 @@ import { BadRequestException } from '../../exceptions/bad-request.exception';
 import type {
   FindForSelectAdditionalJoin,
   FindForSelectConfig,
+  RepositoryJoin,
   SelectAdditionalDefinition,
   SelectAdditionalDefinitions,
   SelectAdditionalValue,
@@ -36,6 +37,9 @@ import type {
   SelectQueryGroup,
   SelectQueryResult,
   SelectQueryResultOf,
+  SelectSortChoice,
+  SelectSortColumn,
+  SelectSortDirection,
 } from '../../select';
 import { isComputedAdditional } from '../../select/computed-additional';
 import type { TypedDrizzleClient } from '../schema.registry';
@@ -65,29 +69,15 @@ interface TypedRelationalQueryBuilder<TSelect> {
   }): Promise<TSelect[]>;
 }
 
-// One join of a select: a table, or a subquery; a lateral subquery may read the rows joined before it
-export interface RepositoryJoin {
-  table: PgTable | Subquery;
-  on: SQL | undefined;
-  lateral?: boolean;
-}
-
-// The joins a select can take — the single forms are kept for callers that join once
-export interface RepositoryJoins {
-  innerJoin?: RepositoryJoin;
-  innerJoins?: RepositoryJoin[];
-  leftJoin?: RepositoryJoin;
-  leftJoins?: RepositoryJoin[];
-}
-
 // How findAllAndCount totals the rows: a count query beside the page (the default — cheap where the page reads a few
 // index entries and the count scans only an index), or a window count on the page query itself, for a table whose
 // filter costs more to run twice than reading every row it matches does
 export type CountMode = 'separate' | 'window';
 
 // A page of rows with computed columns, joins, grouping and ordering, and how its total is counted
-export interface FindAllAndCountOptions extends RepositoryJoins {
+export interface FindAllAndCountOptions {
   select?: Record<string, unknown>;
+  joins?: RepositoryJoin[];
   where?: SQL;
   orderBy?: SQL[];
   limit?: number;
@@ -99,24 +89,22 @@ export interface FindAllAndCountOptions extends RepositoryJoins {
 // The column the window count rides on, dropped from each row before it is returned
 const WINDOW_TOTAL = '__total';
 
-// Adds the inner joins, then the left joins, in the order given; a lateral join with no condition joins on true
-function applyJoins(query: AnyPgAsyncSelect, joins: RepositoryJoins | undefined): AnyPgAsyncSelect {
-  const inner = [...(joins?.innerJoin ? [joins.innerJoin] : []), ...(joins?.innerJoins ?? [])];
-  const left = [...(joins?.leftJoin ? [joins.leftJoin] : []), ...(joins?.leftJoins ?? [])];
+// Adds the joins in the order given, each a left join unless it says inner; a lateral join with no condition joins on
+// true
+function applyJoins(query: AnyPgAsyncSelect, joins: readonly RepositoryJoin[] | undefined): AnyPgAsyncSelect {
   let joined = query;
-  for (const join of inner) {
-    joined = (
-      join.lateral
-        ? joined.innerJoinLateral(join.table as Subquery, join.on ?? sql`true`)
-        : joined.innerJoin(join.table as PgTable, join.on)
-    ) as AnyPgAsyncSelect;
-  }
-  for (const join of left) {
-    joined = (
-      join.lateral
-        ? joined.leftJoinLateral(join.table as Subquery, join.on ?? sql`true`)
-        : joined.leftJoin(join.table as PgTable, join.on)
-    ) as AnyPgAsyncSelect;
+  for (const join of joins ?? []) {
+    const inner = join.type === 'inner';
+    if (join.lateral) {
+      const on = join.on ?? sql`true`;
+      joined = (
+        inner ? joined.innerJoinLateral(join.table as Subquery, on) : joined.leftJoinLateral(join.table as Subquery, on)
+      ) as AnyPgAsyncSelect;
+    } else {
+      joined = (
+        inner ? joined.innerJoin(join.table as PgTable, join.on) : joined.leftJoin(join.table as PgTable, join.on)
+      ) as AnyPgAsyncSelect;
+    }
   }
   return joined;
 }
@@ -216,10 +204,7 @@ export abstract class PrimaryBaseRepository<
     options?: {
       select?: Record<string, unknown>;
       where?: SQL;
-      innerJoin?: RepositoryJoin;
-      innerJoins?: RepositoryJoin[];
-      leftJoin?: RepositoryJoin;
-      leftJoins?: RepositoryJoin[];
+      joins?: RepositoryJoin[];
       groupBy?: (PgColumn | SQL)[];
     },
   ): Promise<TResult | undefined> {
@@ -243,10 +228,7 @@ export abstract class PrimaryBaseRepository<
     select?: Record<string, unknown>;
     where?: SQL;
     orderBy?: SQL[];
-    innerJoin?: RepositoryJoin;
-    innerJoins?: RepositoryJoin[];
-    leftJoin?: RepositoryJoin;
-    leftJoins?: RepositoryJoin[];
+    joins?: RepositoryJoin[];
     groupBy?: (PgColumn | SQL)[];
   }): Promise<TResult[]> {
     return this.buildSelectQuery(options) as unknown as Promise<TResult[]>;
@@ -276,10 +258,7 @@ export abstract class PrimaryBaseRepository<
     orderBy?: SQL[];
     limit?: number;
     offset?: number;
-    innerJoin?: RepositoryJoin;
-    innerJoins?: RepositoryJoin[];
-    leftJoin?: RepositoryJoin;
-    leftJoins?: RepositoryJoin[];
+    joins?: RepositoryJoin[];
     groupBy?: (PgColumn | SQL)[];
   }) {
     // Type as the concrete async select and cast each reassignment — Drizzle's dynamic builder returns union types.
@@ -289,7 +268,7 @@ export abstract class PrimaryBaseRepository<
         : this.db.select().from(this.table as PgTable)
     ).$dynamic() as AnyPgAsyncSelect;
 
-    query = applyJoins(query, options);
+    query = applyJoins(query, options?.joins);
     if (options?.where) {
       query = query.where(options.where) as AnyPgAsyncSelect;
     }
@@ -348,7 +327,7 @@ export abstract class PrimaryBaseRepository<
           .select({ _: sql`1` })
           .from(this.table as PgTable)
           .$dynamic() as AnyPgAsyncSelect,
-        options,
+        options.joins,
       );
       if (options.where) {
         subq = subq.where(options.where) as AnyPgAsyncSelect;
@@ -364,7 +343,7 @@ export abstract class PrimaryBaseRepository<
         .select({ count: sql<number>`count(*)::int` })
         .from(this.table as PgTable)
         .$dynamic() as AnyPgAsyncSelect,
-      options,
+      options?.joins,
     );
     if (options?.where) {
       countQuery = countQuery.where(options.where) as AnyPgAsyncSelect;
@@ -378,8 +357,7 @@ export abstract class PrimaryBaseRepository<
     where?: SQL;
     orderBy: SQL[];
     limit: number;
-    leftJoin?: RepositoryJoin;
-    leftJoins?: RepositoryJoin[];
+    joins?: RepositoryJoin[];
     groupBy?: (PgColumn | SQL)[];
   }): Promise<{ rows: TResult[]; hasMore: boolean }> {
     // Floor the page at one row (limit+1 and the trim below need a positive integer), then fetch
@@ -472,7 +450,7 @@ export abstract class PrimaryBaseRepository<
   }
 
   // Finds records formatted as select dropdown options with optional search, pagination, and grouping. Every field a
-  // caller can shape is an allow-list the select declares, and the options' additionals are typed by allowedAdditionals
+  // caller can shape is an allow-list the select declares, and the options' additionals are typed by additionals.allowed
   async findForSelect<const TAllowed extends SelectAdditionalDefinitions = Record<never, never>>(
     config: FindForSelectConfig<TAllowed>,
   ): Promise<SelectQueryResultOf<TAllowed>> {
@@ -490,10 +468,10 @@ export abstract class PrimaryBaseRepository<
     if (!valueSource || !labelSource) throw new Error('A select needs a value and a label.');
     const descriptionSource = pickSelectSource('description', config.description, requested.descriptionKey);
     const grouping = pickSelectGrouping(config.groupId, requested.groupIdKey);
-    const additionals = pickSelectAdditionals(config.allowedAdditionals, requested.additionalKeys);
-    const requestedSort = pickSelectSort(config.allowedOrderBy, requested.orderByKey);
-    if (config.distinct && Object.keys(config.allowedOrderBy ?? {}).length > 0) {
-      throw new Error('A distinct select cannot offer sorts: SELECT DISTINCT orders only by what it selects.');
+    const additionals = pickSelectAdditionals(config.additionals?.allowed, requested.additionalKeys);
+    const sort = pickSelectSort(config.orderBy, requested.orderByKey);
+    if (config.distinct && Object.keys(config.orderBy.allowed).length > 1) {
+      throw new Error('A distinct select cannot offer other sorts: SELECT DISTINCT orders only by what it selects.');
     }
 
     // Use selectDistinct when deduplication is needed (e.g., distinct app codes across versions)
@@ -545,12 +523,18 @@ export abstract class PrimaryBaseRepository<
       let query = selectFn(fields as SelectedFields)
         .from(this.table as PgTable)
         .$dynamic();
-      for (const join of config.joins ?? []) {
-        query = join.type === 'inner' ? query.innerJoin(join.table, join.on) : query.leftJoin(join.table, join.on);
-      }
-      for (const join of additionals.joins) {
-        if (baseJoinTables.has(join.table)) continue;
-        query = query.leftJoin(join.table, join.on);
+      // In the order given, so a lateral subquery reads the table and every join before it; one with no condition joins
+      // on true
+      for (const join of [...(config.joins ?? []), ...additionals.joins.filter((j) => !baseJoinTables.has(j.table))]) {
+        const inner = 'type' in join && join.type === 'inner';
+        if (join.lateral) {
+          const on = join.on ?? sql`true`;
+          query = inner
+            ? query.innerJoinLateral(join.table as Subquery, on)
+            : query.leftJoinLateral(join.table as Subquery, on);
+        } else {
+          query = inner ? query.innerJoin(join.table, join.on) : query.leftJoin(join.table, join.on);
+        }
       }
       return query;
     };
@@ -620,15 +604,11 @@ export abstract class PrimaryBaseRepository<
 
     const orderClauses: SQL[] = [];
     if (grouping) orderClauses.push(asc(grouping.value));
-    if (requestedSort) {
-      orderClauses.push(requested.orderDirection === 'desc' ? desc(requestedSort) : asc(requestedSort));
+    for (const column of sort) {
+      const direction = column.direction ?? requested.orderDirection ?? 'asc';
+      orderClauses.push(direction === 'desc' ? desc(column.source) : asc(column.source));
     }
-    const sortClauses = Object.entries(config.orderBy ?? {}).map(([key, direction]) => {
-      const column = resolveColumn(key);
-      if (!column) throw new Error(`Sort column '${key}' not found in table '${this.tableName}' or its joins`);
-      return direction === 'desc' ? desc(column) : asc(column);
-    });
-    orderClauses.push(...(sortClauses.length > 0 ? sortClauses : [asc(labelSource)]));
+    orderClauses.push(asc(valueSource));
     const limit = Number(config.limit) || 20;
     const offset = Number(config.offset) || 0;
 
@@ -798,21 +778,36 @@ function pickSelectAdditionals(
   return { entries, joins: [...joins.values()] };
 }
 
-// The sort the caller asked for by orderByKey, from the sorts the select allows; none when the caller asked for none
+// The columns the options sort by: the allowed sort the caller named by orderByKey, else the select's default, which
+// must be allowed. Each column keeps the direction it fixes; the others take the caller's orderDirection. Naming a sort
+// the select does not allow is a bad request
 function pickSelectSort(
-  allowed: Record<string, SelectFieldSource> | undefined,
+  choice: SelectSortChoice,
   key: string | undefined,
-): SelectFieldSource | undefined {
-  const named = key || undefined;
-  if (!named) return undefined;
-  const sorts = new Map(Object.entries(allowed ?? {}));
-  const sort = sorts.get(named);
-  if (!sort) {
-    throw new BadRequestException(
-      `Unknown sort '${named}'; this select sorts by ${sorts.size > 0 ? [...sorts.keys()].join(', ') : 'its own order only'}.`,
-    );
+): { source: SelectFieldSource; direction?: SelectSortDirection }[] {
+  const sorts = new Map(Object.entries(choice.allowed));
+  if (!sorts.has(choice.default)) {
+    throw new Error(`The sort default '${choice.default}' is not among the select's allowed sorts.`);
   }
-  return selectExpression(sort);
+  const named = key || undefined;
+  const sort = sorts.get(named ?? choice.default);
+  if (!sort) {
+    throw new BadRequestException(`Unknown sort '${named}'; this select sorts by ${[...sorts.keys()].join(', ')}.`);
+  }
+  const columns: readonly SelectSortColumn[] = Array.isArray(sort) ? sort : [sort as SelectSortColumn];
+  return columns.map((column) =>
+    isDirectedSortColumn(column)
+      ? { source: selectExpression(column.by), direction: column.direction }
+      : { source: selectExpression(column) },
+  );
+}
+
+// A sort column that fixes its own direction is the { by, direction } pair; anything else is a source sorted the way the
+// caller asks
+function isDirectedSortColumn(
+  column: SelectSortColumn,
+): column is { by: SelectFieldSource; direction: SelectSortDirection } {
+  return typeof column === 'object' && column !== null && 'by' in column && 'direction' in column;
 }
 
 // The expression a source stands for in a query: an expression given its own alias is read through its SQL, since the

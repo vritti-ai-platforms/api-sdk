@@ -46,18 +46,16 @@ export class SelectOptionsQueryDto {
   excludeIds?: string;
 
   @ApiPropertyOptional({
-    description: 'Key of the source the select allows for the option value',
+    description: "Key of the source the select allows for the option value; the select's default when left out",
     example: 'id',
-    default: 'id',
   })
   @IsOptional()
   @IsString()
   valueKey?: string;
 
   @ApiPropertyOptional({
-    description: 'Key of the source the select allows for the option label',
+    description: "Key of the source the select allows for the option label; the select's default when left out",
     example: 'name',
-    default: 'name',
   })
   @IsOptional()
   @IsString()
@@ -84,15 +82,17 @@ export class SelectOptionsQueryDto {
   @IsString()
   groupIdKey?: string;
 
-  @ApiPropertyOptional({ description: 'Key of a sort the select allows', example: 'name' })
+  @ApiPropertyOptional({
+    description: "Key of a sort the select allows; the select's default sort when left out",
+    example: 'name',
+  })
   @IsOptional()
   @IsString()
   orderByKey?: string;
 
   @ApiPropertyOptional({
-    description: 'Direction of the requested sort',
+    description: 'Direction of the sort columns that do not fix their own; ascending when left out',
     example: 'asc',
-    default: 'asc',
     enum: ['asc', 'desc'],
   })
   @IsOptional()

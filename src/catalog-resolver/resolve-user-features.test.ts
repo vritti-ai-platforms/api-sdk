@@ -101,6 +101,7 @@ const snapshot: VersionSnapshot = {
           platforms: ALL_BUCKETS,
         },
       ],
+      permissionGroups: [],
       requiredServices: ['GITEA'],
       microfrontends: {
         web: {

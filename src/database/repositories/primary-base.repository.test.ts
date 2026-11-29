@@ -32,19 +32,21 @@ function recordingRepository(answer: (statement: string) => unknown[][] = () => 
       return { rows, fields: [], rowCount: rows.length };
     },
   };
-  const database = { drizzleClient: drizzle({ client: client as never }) } as unknown as PrimaryDatabaseService;
-  return { repository: new ItemsRepository(database, items), statements };
+  const db = drizzle({ client: client as never });
+  const database = { drizzleClient: db } as unknown as PrimaryDatabaseService;
+  return { repository: new ItemsRepository(database, items), statements, db };
 }
 
 const joinProducts = [{ table: products, on: eq(products.id, items.productId), type: 'inner' as const }];
 
 const id = { default: 'id', allowed: { id: items.id } };
 const code = { default: 'code', allowed: { code: items.code } };
+const byCode = { default: 'code', allowed: { code: items.code } };
 
 describe('PrimaryBaseRepository.findForSelect — search', () => {
   it('searches the label when no searchKeys are given', async () => {
     const { repository, statements } = recordingRepository();
-    await repository.findForSelect({ value: id, label: code, search: 'abc' });
+    await repository.findForSelect({ orderBy: byCode, value: id, label: code, search: 'abc' });
     assert.match(statements[0] ?? '', /"items"\."code" ilike \$\d/);
     assert.doesNotMatch(statements[0] ?? '', /\bor\b/i);
   });
@@ -52,6 +54,7 @@ describe('PrimaryBaseRepository.findForSelect — search', () => {
   it('searches every searchKeys column, including one on a joined table', async () => {
     const { repository, statements } = recordingRepository();
     await repository.findForSelect({
+      orderBy: byCode,
       value: id,
       label: { default: 'name', allowed: { name: products.name } },
       search: 'abc',
@@ -64,6 +67,7 @@ describe('PrimaryBaseRepository.findForSelect — search', () => {
   it('searches an aliased label by its expression, not its alias', async () => {
     const { repository, statements } = recordingRepository();
     await repository.findForSelect({
+      orderBy: byCode,
       value: id,
       label: { default: 'full', allowed: { full: sql<string>`upper(${items.code})`.as('full_code') } },
       search: 'abc',
@@ -74,14 +78,14 @@ describe('PrimaryBaseRepository.findForSelect — search', () => {
 
   it('adds no search condition without a search term', async () => {
     const { repository, statements } = recordingRepository();
-    await repository.findForSelect({ value: id, label: code, searchKeys: ['code'] });
+    await repository.findForSelect({ orderBy: byCode, value: id, label: code, searchKeys: ['code'] });
     assert.doesNotMatch(statements[0] ?? '', /ilike/);
   });
 
   it('rejects a searchKeys column that is on neither the table nor its joins', async () => {
     const { repository } = recordingRepository();
     await assert.rejects(
-      repository.findForSelect({ value: id, label: code, search: 'abc', searchKeys: ['missing'] }),
+      repository.findForSelect({ orderBy: byCode, value: id, label: code, search: 'abc', searchKeys: ['missing'] }),
       /Search column 'missing' not found/,
     );
   });
@@ -98,19 +102,19 @@ describe('PrimaryBaseRepository.findForSelect — field allow-lists', () => {
 
   it('fills each field from its default when the caller names none', async () => {
     const { repository, statements } = recordingRepository();
-    await repository.findForSelect({ value, label: code });
+    await repository.findForSelect({ orderBy: byCode, value, label: code });
     assert.match(statements[0] ?? '', /^select "id", "code" from "items" order by/);
   });
 
   it('fills a field from the allowed source the caller names', async () => {
     const { repository, statements } = recordingRepository();
-    await repository.findForSelect({ value, label: code, requested: { valueKey: 'code' } });
+    await repository.findForSelect({ orderBy: byCode, value, label: code, requested: { valueKey: 'code' } });
     assert.match(statements[0] ?? '', /^select "code", "code" from "items" order by/);
   });
 
   it('treats an empty key as none', async () => {
     const { repository, statements } = recordingRepository();
-    await repository.findForSelect({ value, label: code, requested: { valueKey: '' } });
+    await repository.findForSelect({ orderBy: byCode, value, label: code, requested: { valueKey: '' } });
     assert.match(statements[0] ?? '', /^select "id", "code" from "items"/);
   });
 
@@ -123,6 +127,7 @@ describe('PrimaryBaseRepository.findForSelect — field allow-lists', () => {
       const { repository, statements } = recordingRepository();
       await assert.rejects(
         repository.findForSelect({
+          orderBy: byCode,
           value,
           label: code,
           description: { default: null, allowed: { code: items.code } },
@@ -141,11 +146,12 @@ describe('PrimaryBaseRepository.findForSelect — field allow-lists', () => {
   it('leaves an optional field empty when its default is null, and fills it on request', async () => {
     const description = { default: null, allowed: { code: items.code } };
     const plain = recordingRepository();
-    await plain.repository.findForSelect({ value: id, label: code, description });
+    await plain.repository.findForSelect({ orderBy: byCode, value: id, label: code, description });
     assert.match(plain.statements[0] ?? '', /^select "id", "code" from "items"/);
 
     const described = recordingRepository();
     await described.repository.findForSelect({
+      orderBy: byCode,
       value: id,
       label: code,
       description,
@@ -157,7 +163,7 @@ describe('PrimaryBaseRepository.findForSelect — field allow-lists', () => {
   it('rejects a description key on a select without a description', async () => {
     const { repository } = recordingRepository();
     await assert.rejects(
-      repository.findForSelect({ value: id, label: code, requested: { descriptionKey: 'code' } }),
+      repository.findForSelect({ orderBy: byCode, value: id, label: code, requested: { descriptionKey: 'code' } }),
       (error: unknown) => /no description to choose/.test(detailOf(error)),
     );
   });
@@ -165,7 +171,7 @@ describe('PrimaryBaseRepository.findForSelect — field allow-lists', () => {
   it('does not treat an inherited object key as allowed', async () => {
     const { repository } = recordingRepository();
     await assert.rejects(
-      repository.findForSelect({ value: id, label: code, requested: { labelKey: 'toString' } }),
+      repository.findForSelect({ orderBy: byCode, value: id, label: code, requested: { labelKey: 'toString' } }),
       BadRequestException,
     );
   });
@@ -173,7 +179,7 @@ describe('PrimaryBaseRepository.findForSelect — field allow-lists', () => {
   it('refuses a default that is not among the allowed sources', async () => {
     const { repository } = recordingRepository();
     await assert.rejects(
-      repository.findForSelect({ value: { default: 'code', allowed: { id: items.id } }, label: code }),
+      repository.findForSelect({ orderBy: byCode, value: { default: 'code', allowed: { id: items.id } }, label: code }),
       /value default 'code' is not among/,
     );
   });
@@ -181,66 +187,76 @@ describe('PrimaryBaseRepository.findForSelect — field allow-lists', () => {
   it('labels from an expression', async () => {
     const { repository, statements } = recordingRepository();
     await repository.findForSelect({
+      orderBy: byCode,
       value: id,
       label: { default: 'label', allowed: { label: sql<string>`upper(${items.code})` } },
     });
-    assert.match(
-      statements[0] ?? '',
-      /^select "id", upper\("code"\) from "items" order by upper\("items"\."code"\) asc/,
-    );
+    assert.match(statements[0] ?? '', /^select "id", upper\("code"\) from "items" order by "items"\."code" asc/);
   });
 });
 
 describe('PrimaryBaseRepository.findForSelect — sorts', () => {
-  it('sorts by the select order alone when the caller asks for none', async () => {
+  const sorts = {
+    default: 'code',
+    allowed: {
+      code: items.code,
+      product: [items.productId, items.code],
+      newest: { by: items.id, direction: 'desc' as const },
+    },
+  };
+
+  it('sorts by the default sort, then the value, when the caller asks for none', async () => {
     const { repository, statements } = recordingRepository();
-    await repository.findForSelect({ value: id, label: code, orderBy: { code: 'asc' } });
-    assert.match(statements[0] ?? '', /order by "items"\."code" asc limit/);
+    await repository.findForSelect({ value: id, label: code, orderBy: sorts });
+    assert.match(statements[0] ?? '', /order by "items"\."code" asc, "items"\."id" asc limit/);
   });
 
-  it('puts the allowed sort the caller asks for before the select order, in the direction asked', async () => {
+  it('sorts by the allowed sort the caller names, every column of it, in the direction asked', async () => {
     const { repository, statements } = recordingRepository();
     await repository.findForSelect({
       value: id,
       label: code,
-      orderBy: { code: 'asc' },
-      allowedOrderBy: { productId: items.productId },
-      requested: { orderByKey: 'productId', orderDirection: 'desc' },
+      orderBy: sorts,
+      requested: { orderByKey: 'product', orderDirection: 'desc' },
     });
-    assert.match(statements[0] ?? '', /order by "items"\."product_id" desc, "items"\."code" asc limit/);
-  });
-
-  it('rejects a sort the select does not allow', async () => {
-    const { repository } = recordingRepository();
-    await assert.rejects(
-      repository.findForSelect({
-        value: id,
-        label: code,
-        allowedOrderBy: { productId: items.productId },
-        requested: { orderByKey: 'id' },
-      }),
-      (error: unknown) => /Unknown sort 'id'; this select sorts by productId/.test(detailOf(error)),
+    assert.match(
+      statements[0] ?? '',
+      /order by "items"\."product_id" desc, "items"\."code" desc, "items"\."id" asc limit/,
     );
   });
 
-  it('refuses a distinct select that offers sorts', async () => {
+  it('keeps the direction a sort column fixes, whatever the caller asks', async () => {
+    const { repository, statements } = recordingRepository();
+    await repository.findForSelect({
+      value: id,
+      label: code,
+      orderBy: sorts,
+      requested: { orderByKey: 'newest', orderDirection: 'asc' },
+    });
+    assert.match(statements[0] ?? '', /order by "items"\."id" desc, "items"\."id" asc limit/);
+  });
+
+  it('rejects a sort the select does not allow, naming the ones it does', async () => {
     const { repository } = recordingRepository();
     await assert.rejects(
-      repository.findForSelect({
-        value: id,
-        label: code,
-        distinct: true,
-        allowedOrderBy: { productId: items.productId },
-      }),
-      /A distinct select cannot offer sorts/,
+      repository.findForSelect({ value: id, label: code, orderBy: sorts, requested: { orderByKey: 'price' } }),
+      (error: unknown) => /Unknown sort 'price'; this select sorts by code, product, newest/.test(detailOf(error)),
     );
   });
 
-  it('rejects any sort on a select that allows none', async () => {
+  it('refuses a default sort the select does not allow', async () => {
     const { repository } = recordingRepository();
     await assert.rejects(
-      repository.findForSelect({ value: id, label: code, requested: { orderByKey: 'code' } }),
-      (error: unknown) => /its own order only/.test(detailOf(error)),
+      repository.findForSelect({ value: id, label: code, orderBy: { default: 'name', allowed: { code: items.code } } }),
+      /The sort default 'name' is not among the select's allowed sorts/,
+    );
+  });
+
+  it('refuses a distinct select that offers other sorts', async () => {
+    const { repository } = recordingRepository();
+    await assert.rejects(
+      repository.findForSelect({ value: id, label: code, distinct: true, orderBy: sorts }),
+      /A distinct select cannot offer other sorts/,
     );
   });
 });
@@ -254,6 +270,7 @@ describe('PrimaryBaseRepository.findForSelect — groupings', () => {
   it('leaves options ungrouped when the default grouping is null', async () => {
     const { repository, statements } = recordingRepository(() => [['item-1', 'abc']]);
     const result = await repository.findForSelect({
+      orderBy: byCode,
       value: id,
       label: code,
       groupId: { default: null, allowed: { productId: byProduct } },
@@ -272,6 +289,7 @@ describe('PrimaryBaseRepository.findForSelect — groupings', () => {
           ],
     );
     const result = await repository.findForSelect({
+      orderBy: byCode,
       value: id,
       label: code,
       groupId: { default: null, allowed: { productId: byProduct } },
@@ -286,6 +304,7 @@ describe('PrimaryBaseRepository.findForSelect — groupings', () => {
   it('keeps only the groups on the page from a fixed list', async () => {
     const { repository } = recordingRepository(() => [['item-1', 'abc', 'B']]);
     const result = await repository.findForSelect({
+      orderBy: byCode,
       value: id,
       label: code,
       groupId: {
@@ -308,6 +327,7 @@ describe('PrimaryBaseRepository.findForSelect — groupings', () => {
     const { repository } = recordingRepository();
     await assert.rejects(
       repository.findForSelect({
+        orderBy: byCode,
         value: id,
         label: code,
         groupId: { default: null, allowed: { productId: byProduct } },
@@ -320,7 +340,7 @@ describe('PrimaryBaseRepository.findForSelect — groupings', () => {
   it('rejects a grouping key on a select without groupings', async () => {
     const { repository } = recordingRepository();
     await assert.rejects(
-      repository.findForSelect({ value: id, label: code, requested: { groupIdKey: 'productId' } }),
+      repository.findForSelect({ orderBy: byCode, value: id, label: code, requested: { groupIdKey: 'productId' } }),
       BadRequestException,
     );
   });
@@ -338,25 +358,27 @@ describe('PrimaryBaseRepository.findForSelect — allowed additionals', () => {
   it('selects only the requested additionals and joins nothing they do not need', async () => {
     const { repository, statements } = recordingRepository();
     await repository.findForSelect({
+      orderBy: byCode,
       value: id,
       label: code,
-      allowedAdditionals: allowed,
+      additionals: { allowed: allowed },
       requested: { additionalKeys: 'code' },
     });
     assert.match(statements[0] ?? '', /^select "id", "code", "code" from "items" order by/);
   });
 
   it('selects an aliased subquery field as it is, without taking it for a join', async () => {
-    const { repository, statements } = recordingRepository();
-    const counted = repository['db']
+    const { repository, statements, db } = recordingRepository();
+    const counted = db
       .select({ productId: products.id, total: sql<number>`count(*)`.as('total') })
       .from(products)
       .groupBy(products.id)
       .as('counted');
     await repository.findForSelect({
+      orderBy: byCode,
       value: id,
       label: code,
-      allowedAdditionals: { total: counted.total },
+      additionals: { allowed: { total: counted.total } },
       requested: { additionalKeys: 'total' },
     });
     assert.match(statements[0] ?? '', /"total"/);
@@ -364,16 +386,17 @@ describe('PrimaryBaseRepository.findForSelect — allowed additionals', () => {
 
   it('selects no additionals and adds no join when none are requested', async () => {
     const { repository, statements } = recordingRepository();
-    await repository.findForSelect({ value: id, label: code, allowedAdditionals: allowed });
+    await repository.findForSelect({ orderBy: byCode, value: id, label: code, additionals: { allowed: allowed } });
     assert.match(statements[0] ?? '', /^select "id", "code" from "items" order by/);
   });
 
   it("left-joins a requested additional's table once, however many requested additionals read it", async () => {
     const { repository, statements } = recordingRepository();
     await repository.findForSelect({
+      orderBy: byCode,
       value: id,
       label: code,
-      allowedAdditionals: allowed,
+      additionals: { allowed: allowed },
       requested: { additionalKeys: ['productName', 'productId'] },
     });
     assert.equal(statements[0]?.match(/left join "products"/g)?.length, 1);
@@ -383,11 +406,14 @@ describe('PrimaryBaseRepository.findForSelect — allowed additionals', () => {
   it('left-joins a table once when separate join objects of additionals name it', async () => {
     const { repository, statements } = recordingRepository();
     await repository.findForSelect({
+      orderBy: byCode,
       value: id,
       label: code,
-      allowedAdditionals: {
-        productName: { value: products.name, join: { table: products, on: eq(products.id, items.productId) } },
-        productId: { value: products.id, join: { table: products, on: eq(products.id, items.productId) } },
+      additionals: {
+        allowed: {
+          productName: { value: products.name, join: { table: products, on: eq(products.id, items.productId) } },
+          productId: { value: products.id, join: { table: products, on: eq(products.id, items.productId) } },
+        },
       },
       requested: { additionalKeys: ['productName', 'productId'] },
     });
@@ -397,10 +423,11 @@ describe('PrimaryBaseRepository.findForSelect — allowed additionals', () => {
   it("adds no left join for an additional whose table the select's own joins already read", async () => {
     const { repository, statements } = recordingRepository();
     await repository.findForSelect({
+      orderBy: byCode,
       value: id,
       label: code,
       joins: [{ table: products, on: eq(products.id, items.productId), type: 'inner' }],
-      allowedAdditionals: { productName: { value: products.name, join: productJoin } },
+      additionals: { allowed: { productName: { value: products.name, join: productJoin } } },
       requested: { additionalKeys: 'productName' },
     });
     assert.equal(statements[0]?.match(/join "products"/g)?.length, 1);
@@ -410,10 +437,11 @@ describe('PrimaryBaseRepository.findForSelect — allowed additionals', () => {
   it("joins a requested additional's table when resolving picked values too", async () => {
     const { repository, statements } = recordingRepository();
     await repository.findForSelect({
+      orderBy: byCode,
       value: id,
       label: code,
       values: 'item-1',
-      allowedAdditionals: allowed,
+      additionals: { allowed: allowed },
       requested: { additionalKeys: 'productName' },
     });
     assert.match(statements[0] ?? '', /left join "products"/);
@@ -422,9 +450,10 @@ describe('PrimaryBaseRepository.findForSelect — allowed additionals', () => {
   it('returns each requested additional under its key, typed by its definition', async () => {
     const { repository } = recordingRepository(() => [['item-1', 'abc', 3]]);
     const result = await repository.findForSelect({
+      orderBy: byCode,
       value: id,
       label: code,
-      allowedAdditionals: allowed,
+      additionals: { allowed: allowed },
       requested: { additionalKeys: 'codeLength' },
     });
     const codeLength: number | undefined = result.options[0]?.additionals?.codeLength;
@@ -435,9 +464,10 @@ describe('PrimaryBaseRepository.findForSelect — allowed additionals', () => {
     const { repository, statements } = recordingRepository();
     await assert.rejects(
       repository.findForSelect({
+        orderBy: byCode,
         value: id,
         label: code,
-        allowedAdditionals: allowed,
+        additionals: { allowed: allowed },
         requested: { additionalKeys: 'code,productId,secret' },
       }),
       (error: unknown) => {
@@ -452,7 +482,7 @@ describe('PrimaryBaseRepository.findForSelect — allowed additionals', () => {
   it('rejects any additional on a select that allows none', async () => {
     const { repository } = recordingRepository();
     await assert.rejects(
-      repository.findForSelect({ value: id, label: code, requested: { additionalKeys: 'code' } }),
+      repository.findForSelect({ orderBy: byCode, value: id, label: code, requested: { additionalKeys: 'code' } }),
       (error: unknown) => /returns no additionals/.test(detailOf(error)),
     );
   });
@@ -464,9 +494,10 @@ describe('PrimaryBaseRepository.findForSelect — computed additionals', () => {
   it('allows a computed additional without selecting anything for it', async () => {
     const { repository, statements } = recordingRepository(() => [['item-1', 'abc', 'abc']]);
     const result = await repository.findForSelect({
+      orderBy: byCode,
       value: id,
       label: code,
-      allowedAdditionals: allowed,
+      additionals: { allowed: allowed },
       requested: { additionalKeys: 'code,price' },
     });
     assert.match(statements[0] ?? '', /^select "id", "code", "code" from "items" order by/);
@@ -478,9 +509,10 @@ describe('PrimaryBaseRepository.findForSelect — computed additionals', () => {
   it('selects the additionals a requested computed additional needs', async () => {
     const { repository, statements } = recordingRepository();
     await repository.findForSelect({
+      orderBy: byCode,
       value: id,
       label: code,
-      allowedAdditionals: { code: items.code, codeLabel: computedAdditional<string>({ needs: ['code'] }) },
+      additionals: { allowed: { code: items.code, codeLabel: computedAdditional<string>({ needs: ['code'] }) } },
       requested: { additionalKeys: 'codeLabel' },
     });
     assert.match(statements[0] ?? '', /^select "id", "code", "code" from "items" order by/);
@@ -490,9 +522,10 @@ describe('PrimaryBaseRepository.findForSelect — computed additionals', () => {
     const { repository } = recordingRepository();
     await assert.rejects(
       repository.findForSelect({
+        orderBy: byCode,
         value: id,
         label: code,
-        allowedAdditionals: { codeLabel: computedAdditional<string>({ needs: ['code'] }) },
+        additionals: { allowed: { codeLabel: computedAdditional<string>({ needs: ['code'] }) } },
         requested: { additionalKeys: 'codeLabel' },
       }),
       /needs 'code', which is not an allowed selected additional/,
@@ -503,9 +536,10 @@ describe('PrimaryBaseRepository.findForSelect — computed additionals', () => {
     const { repository, statements } = recordingRepository();
     const foreign = { needs: ['code'], [Symbol.for('@vritti/api-sdk/select/computed-additional')]: true };
     await repository.findForSelect({
+      orderBy: byCode,
       value: id,
       label: code,
-      allowedAdditionals: { code: items.code, codeLabel: foreign as never },
+      additionals: { allowed: { code: items.code, codeLabel: foreign as never } },
       requested: { additionalKeys: 'codeLabel' },
     });
     assert.match(statements[0] ?? '', /^select "id", "code", "code" from "items" order by/);
@@ -532,8 +566,100 @@ describe('PrimaryBaseRepository.delete', () => {
   });
 });
 
+describe('PrimaryBaseRepository.findForSelect — lateral joins', () => {
+  // A product's name read per item row: a lateral subquery may refer to the outer table's columns
+  const productOf = (db: ReturnType<typeof recordingRepository>['db']) =>
+    db
+      .select({ productName: sql<string>`${products.name}`.as('product_name') })
+      .from(products)
+      .where(eq(products.id, items.productId))
+      .as('item_product');
+
+  it('joins a lateral subquery of the select on true, after the joins before it', async () => {
+    const { repository, statements, db } = recordingRepository();
+    const product = productOf(db);
+    await repository.findForSelect({
+      value: id,
+      label: code,
+      orderBy: byCode,
+      joins: [{ table: product, on: undefined, lateral: true }],
+      additionals: { allowed: { productName: product.productName } },
+      requested: { additionalKeys: 'productName' },
+    });
+    assert.match(
+      statements[0] ?? '',
+      /left join lateral \(select .* from "products" where .*"items"\."product_id".*\) "item_product" on true/,
+    );
+  });
+
+  it('joins a lateral subquery an additional reads only when that additional is requested', async () => {
+    const asked = recordingRepository();
+    const product = productOf(asked.db);
+    const config = {
+      value: id,
+      label: code,
+      orderBy: byCode,
+      additionals: {
+        allowed: {
+          productName: { value: product.productName, join: { table: product, on: undefined, lateral: true } },
+        },
+      },
+    };
+    await asked.repository.findForSelect({ ...config, requested: { additionalKeys: 'productName' } });
+    assert.match(asked.statements[0] ?? '', /left join lateral \(select .*\) "item_product" on true/);
+    const notAsked = recordingRepository();
+    await notAsked.repository.findForSelect(config);
+    assert.doesNotMatch(notAsked.statements[0] ?? '', /lateral/);
+  });
+
+  it('inner-joins a lateral subquery when the join says inner', async () => {
+    const { repository, statements, db } = recordingRepository();
+    const product = productOf(db);
+    await repository.findForSelect({
+      value: id,
+      label: code,
+      orderBy: byCode,
+      joins: [{ table: product, on: undefined, lateral: true, type: 'inner' }],
+    });
+    assert.match(statements[0] ?? '', /inner join lateral \(select .*\) "item_product" on true/);
+  });
+});
+
 describe('PrimaryBaseRepository.findAllAndCount', () => {
   const isCount = (statement: string) => statement.startsWith('select count(*)::int');
+
+  it('joins a lateral subquery on true, for the page and for the count', async () => {
+    const { repository, statements, db } = recordingRepository((statement) => (isCount(statement) ? [[1]] : []));
+    const product = db
+      .select({ productName: sql<string>`${products.name}`.as('product_name') })
+      .from(products)
+      .where(eq(products.id, items.productId))
+      .as('item_product');
+    await repository.findAllAndCount({ joins: [{ table: product, on: undefined, lateral: true }], limit: 1 });
+    assert.equal(statements.length, 2);
+    for (const statement of statements) {
+      assert.match(statement, /left join lateral \(select .*"items"\."product_id".*\) "item_product" on true/);
+    }
+  });
+
+  it('applies joins in the order given, so an inner lateral join can read a table left-joined before it', async () => {
+    const { repository, statements, db } = recordingRepository((statement) => (isCount(statement) ? [[1]] : []));
+    const named = db
+      .select({ upper: sql<string>`upper(${products.name})`.as('upper_name') })
+      .from(products)
+      .where(eq(products.id, items.productId))
+      .as('named');
+    await repository.findAllAndCount({
+      joins: [
+        { table: products, on: eq(products.id, items.productId) },
+        { table: named, on: undefined, type: 'inner', lateral: true },
+      ],
+      limit: 1,
+    });
+    for (const statement of statements) {
+      assert.match(statement, /left join "products" on .* inner join lateral \(select .*\) "named" on true/);
+    }
+  });
 
   it('counts beside the page by default', async () => {
     const { repository, statements } = recordingRepository((statement) =>
@@ -568,7 +694,7 @@ describe('PrimaryBaseRepository.findAllAndCount', () => {
     const page = await repository.findAllAndCount<{ code: string; name: string }>({
       countMode: 'window',
       select: { code: items.code, name: products.name },
-      innerJoin: { table: products, on: eq(products.id, items.productId) },
+      joins: [{ table: products, on: eq(products.id, items.productId), type: 'inner' }],
       where: eq(products.name, 'Widget'),
     });
     assert.match(statements[0] ?? '', /inner join "products"/);
