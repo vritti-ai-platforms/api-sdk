@@ -1,7 +1,7 @@
 {
   "name": "@vritti/api-sdk",
   "type": "module",
-  "version": "0.6.16",
+  "version": "0.6.17",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -414,6 +414,7 @@
   },
   "dependencies": {
     "@getbrevo/brevo": "^4.0.1",
+    "@jitl/quickjs-singlefile-cjs-release-sync": "0.32.0",
     "@modelcontextprotocol/sdk": "1.30.0",
     "@nats-io/jetstream": "^3.4.0",
     "@nats-io/transport-node": "^3.4.0",
@@ -425,6 +426,7 @@
     "lru-cache": "^11.5.2",
     "pg": "^8.23.0",
     "pluralize-esm": "^9.0.5",
+    "quickjs-emscripten-core": "0.32.0",
     "winston": "^3.19.0",
     "winston-daily-rotate-file": "^5.0.0",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",

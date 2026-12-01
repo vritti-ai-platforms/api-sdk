@@ -1,5 +1,6 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { DiscoveryModule } from '@nestjs/core';
+import { CodeModeTools } from './code-mode/code-mode.tools';
 import { MCP_SERVER_OPTIONS, type McpModuleOptions, type McpServerOptions } from './mcp.options';
 import { MCP_PRINCIPAL_FACTORY, principalFromOAuth } from './mcp-principal';
 import { McpRequestHandler } from './mcp-request.handler';
@@ -20,6 +21,7 @@ export class McpModule {
       name: options.name,
       version: options.version,
       instructions: options.instructions,
+      codeMode: options.codeMode,
     };
     return {
       module: McpModule,
@@ -35,6 +37,8 @@ export class McpModule {
         PromptRegistry,
         // whoami — every server gets it
         McpBuiltinTools,
+        // search_tools, get_tool_types and run_code — only when the server opts in
+        ...(options.codeMode ? [CodeModeTools] : []),
       ],
       exports: [McpRequestHandler, McpSchemaRegistry, ToolRegistry, PromptRegistry],
     };

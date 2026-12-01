@@ -36,7 +36,7 @@ export class McpServerFactory {
           ...(this.promptRegistry.hasPrompts() ? { prompts: {} } : {}),
           ...(this.promptRegistry.hasResources() ? { resources: {} } : {}),
         },
-        instructions: this.options.instructions,
+        instructions: this.instructions(),
       },
     );
     server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: this.toolRegistry.listTools() }));
@@ -56,5 +56,17 @@ export class McpServerFactory {
       this.promptRegistry.readResource(request.params.uri, principal),
     );
     return server;
+  }
+
+  // The server's own instructions, plus how to use code mode when it is on. With the catalog exposed only through code
+  // mode, the tools the server's own instructions name are reached from run_code, so say that first.
+  private instructions(): string | undefined {
+    const codeMode = this.options.codeMode;
+    if (!codeMode) return this.options.instructions;
+    const guidance =
+      codeMode.expose === 'only'
+        ? 'Code mode: the tools named here are not listed directly — find them with search_tools, read their TypeScript with get_tool_types, and call them from a run_code script as tools.<name>(args). Do a whole task in one script and return only the answer.'
+        : 'Code mode: for any task needing more than a couple of tool calls, or large reads you only need part of, find tools with search_tools, read their TypeScript with get_tool_types, then do the whole task in one run_code script that returns only the answer.';
+    return [this.options.instructions, guidance].filter(Boolean).join(' ');
   }
 }

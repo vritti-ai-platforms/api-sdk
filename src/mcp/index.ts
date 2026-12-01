@@ -1,6 +1,18 @@
 // Model Context Protocol plumbing for a NestJS + Fastify server: one stateless Streamable HTTP endpoint whose tools
 // are discovered from @McpTools() providers and run through a shared scope, validation and error-mapping pipeline.
 
+export {
+  CODE_MODE_TOOL_NAMES,
+  type CodeModeLimits,
+  type CodeModeOptions,
+  DEFAULT_CODE_MODE_LIMITS,
+  GET_TOOL_TYPES_TOOL,
+  RUN_CODE_TOOL,
+  SEARCH_TOOLS_TOOL,
+} from './code-mode/code-mode.options';
+export { CodeModeTools } from './code-mode/code-mode.tools';
+export { CodeSandbox, type SandboxRunResult } from './code-mode/code-sandbox';
+export { jsonSchemaToTypeScript } from './code-mode/json-schema-to-ts';
 export { applyListQuery } from './list-query';
 export { McpModule } from './mcp.module';
 export { MCP_SERVER_OPTIONS, type McpModuleOptions, type McpServerOptions } from './mcp.options';

@@ -1,7 +1,9 @@
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
-import { Injectable, Logger, type OnApplicationBootstrap, type Type } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnApplicationBootstrap, type Type } from '@nestjs/common';
 import { DiscoveryService, Reflector } from '@nestjs/core';
 import { type ZodObject, z } from 'zod';
+import { CODE_MODE_TOOL_NAMES } from './code-mode/code-mode.options';
+import { MCP_SERVER_OPTIONS, type McpServerOptions } from './mcp.options';
 import type { McpPrincipal } from './mcp-principal';
 import { McpSchemaRegistry } from './mcp-schema-registry';
 import { MCP_TOOL_PROVIDER_KEY, type McpToolProvider, type ToolDefinition } from './tool-definition';
@@ -9,6 +11,7 @@ import { problemFromError, toolError, toolOk } from './tool-result';
 import { validateDto } from './validate-dto';
 
 const TOOL_NAME_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
+const WHOAMI_TOOL = 'whoami';
 type JsonSchema = Record<string, unknown>;
 
 // Owns every tool the server exposes: collects @McpTools() providers at bootstrap, builds the tools/list catalog on
@@ -24,6 +27,7 @@ export class ToolRegistry implements OnApplicationBootstrap {
     private readonly discovery: DiscoveryService,
     private readonly reflector: Reflector,
     private readonly schemas: McpSchemaRegistry,
+    @Inject(MCP_SERVER_OPTIONS) private readonly options: McpServerOptions,
   ) {}
 
   // After every module has initialised, so providers from any module are instantiated and discoverable
@@ -34,7 +38,16 @@ export class ToolRegistry implements OnApplicationBootstrap {
     this.logger.log(`Registered ${this.definitions.size} MCP tools`);
   }
 
+  // What tools/list advertises. With code mode exposed alone, whoami and the code-mode tools stand in for the rest,
+  // which stay callable by name and through run_code.
   listTools(): Tool[] {
+    const catalog = this.allTools();
+    if (this.options.codeMode?.expose !== 'only') return catalog;
+    return catalog.filter((tool) => tool.name === WHOAMI_TOOL || CODE_MODE_TOOL_NAMES.has(tool.name));
+  }
+
+  // Every registered tool, whatever tools/list shows — what code mode searches and describes
+  allTools(): Tool[] {
     if (!this.catalog) {
       this.catalog = [...this.definitions.values()].map((definition) => this.toCatalogEntry(definition));
       const bytes = JSON.stringify(this.catalog).length;
@@ -43,7 +56,17 @@ export class ToolRegistry implements OnApplicationBootstrap {
     return this.catalog;
   }
 
-  async execute(name: string, rawArgs: unknown, principal: McpPrincipal): Promise<CallToolResult> {
+  // The tools a principal holds the scope to call — what code mode lets it discover, so a read-only token never plans
+  // a script around writes that would only come back 403
+  toolsFor(principal: McpPrincipal): Tool[] {
+    return this.allTools().filter((tool) => {
+      const definition = this.definitions.get(tool.name);
+      return definition !== undefined && principal.hasScope(definition.requiredScope);
+    });
+  }
+
+  // via tags the audit line with where the call came from, e.g. the run_code script that made it
+  async execute(name: string, rawArgs: unknown, principal: McpPrincipal, via?: string): Promise<CallToolResult> {
     const started = Date.now();
     const definition = this.definitions.get(name);
     if (!definition) {
@@ -72,7 +95,7 @@ export class ToolRegistry implements OnApplicationBootstrap {
     }
 
     this.logger.log(
-      `mcp tool=${name} user=${principal.userId} grant=${principal.grantId ?? '-'} client=${principal.clientId ?? '-'} scope=${definition.requiredScope} ok=${status < 400} status=${status} ms=${Date.now() - started}`,
+      `mcp tool=${name}${via ? ` via=${via}` : ''} user=${principal.userId} grant=${principal.grantId ?? '-'} client=${principal.clientId ?? '-'} scope=${definition.requiredScope} ok=${status < 400} status=${status} ms=${Date.now() - started}`,
     );
     return result;
   }
