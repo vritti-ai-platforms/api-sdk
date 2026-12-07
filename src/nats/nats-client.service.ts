@@ -7,19 +7,19 @@ import type { ClientProxy } from '@nestjs/microservices';
 import { NatsRecordBuilder } from '@nestjs/microservices';
 import type { FastifyRequest } from 'fastify';
 import { resolveInjectedRequest } from '../context/resolve-request';
-import { NATS_CONTEXT_RESOLVER } from './constants';
-import type { ContextResolverFn } from './nats-client.interfaces';
-import { NATS_HEADER_KEYS, type NatsHeaders } from './nats-context';
+import { NATS_CONTEXT_CODEC, NATS_CONTEXT_RESOLVER } from './constants';
+import type { ContextResolverFn, NatsContextCodec } from './nats-client.interfaces';
 
 export const NATS_CLIENTS = Symbol('NATS_CLIENTS');
 
 @Injectable({ scope: Scope.REQUEST })
 export class NatsClientService {
-  private cachedContext: NatsHeaders | null = null;
+  private cachedContext: unknown = null;
 
   constructor(
     @Inject(REQUEST) private readonly injectedRequest: FastifyRequest,
     @Inject(NATS_CONTEXT_RESOLVER) private readonly contextResolver: ContextResolverFn,
+    @Inject(NATS_CONTEXT_CODEC) private readonly contextCodec: NatsContextCodec,
     @Inject(NATS_CLIENTS) private readonly clients: Map<string, ClientProxy>,
   ) {}
 
@@ -28,7 +28,7 @@ export class NatsClientService {
     return resolveInjectedRequest(this.injectedRequest);
   }
 
-  // Sends a message to a named microservice with NatsHeaders as NATS headers
+  // Sends a message to a named microservice with the request's context as NATS headers
   async send<T>(service: string, cmd: string, data?: object): Promise<T> {
     const client = this.clients.get(service);
     if (!client) {
@@ -48,22 +48,18 @@ export class NatsClientService {
       this.cachedContext = context;
     }
 
-    const headers = contextToHeaders(this.cachedContext);
+    const headers = toMsgHeaders(this.contextCodec.encode(this.cachedContext));
     const record = new NatsRecordBuilder(data ?? {}).setHeaders(headers).build();
 
     return client.send<T>({ cmd }, record).toPromise() as Promise<T>;
   }
 }
 
-// Converts NatsHeaders to a NATS MsgHdrs object for NATS transport.
-//
-// Driven by the key map rather than a field-per-line, so a new context field travels the
-// moment it is added to NATS_HEADER_KEYS. Empty values are omitted — parseNatsHeaders applies
-// the same defaults on the way back, so sending a blank would just restate them.
-function contextToHeaders(ctx: NatsHeaders): import('@nats-io/transport-node').MsgHdrs {
+// Turns encoded context headers into NATS MsgHdrs, leaving out empty values the receiving side reads as unset anyway
+export function toMsgHeaders(encoded: Record<string, string>): import('@nats-io/transport-node').MsgHdrs {
   const hdrs = natsHeaders();
-  for (const [field, key] of Object.entries(NATS_HEADER_KEYS) as [keyof NatsHeaders, string][]) {
-    if (ctx[field]) hdrs.set(key, ctx[field]);
+  for (const [key, value] of Object.entries(encoded)) {
+    if (value) hdrs.set(key, value);
   }
   return hdrs;
 }

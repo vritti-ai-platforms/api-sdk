@@ -1,12 +1,7 @@
-export {
-  RpcLeCurrencyCode,
-  RpcNatsHeaders,
-  RpcPurchasingOrgId,
-  RpcSiteContexts,
-  RpcSiteId,
-} from './decorators/nats-headers.decorator';
+export { createRpcContextDecorator } from './decorators/rpc-context.decorator';
 export type {
   ContextResolverFn,
+  NatsContextCodec,
   NatsMicroserviceModuleAsyncOptions,
   NatsModuleBaseOptions,
   NatsRootModuleAsyncOptions,
@@ -14,7 +9,5 @@ export type {
   NatsServiceConfig,
 } from './nats-client.interfaces';
 export { NatsClientModule } from './nats-client.module';
-export { NatsClientService } from './nats-client.service';
-export type { NatsHeaders, NatsSiteContext } from './nats-context';
-export { encodeSiteContexts, NATS_HEADER_KEYS, parseNatsHeaders, parseSiteContexts } from './nats-context';
+export { NatsClientService, toMsgHeaders } from './nats-client.service';
 export { NatsMicroserviceClientService } from './nats-microservice-client.service';

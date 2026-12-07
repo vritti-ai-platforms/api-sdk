@@ -1,6 +1,5 @@
 // Token types and config
 
-export * from './app-request';
 export {
   type AccessTokenPayload,
   AUTH_CONFIG,

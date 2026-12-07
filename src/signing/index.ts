@@ -1,11 +1,3 @@
-// Signing module — Ed25519 primitives: keypairs, canonical-JSON document signing, and signed control-plane requests
+// Signing module — Ed25519 primitives: keypairs and canonical-JSON document signing
 export { canonicalStringify } from './canonical';
 export { generateSigningKeyPair, type SignedDocument, signDocument, verifyDocument } from './document';
-export {
-  buildRequestCanonical,
-  type RequestCanonicalInput,
-  type SignRequestInput,
-  signRequestHeaders,
-  type VerifySignedRequestInput,
-  verifySignedRequest,
-} from './request';

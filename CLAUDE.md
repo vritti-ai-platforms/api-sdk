@@ -34,7 +34,10 @@ See `.claude/rules/error-handling.md`. Exceptions use `ProblemOptions`:
 
 ### Build Output
 
-Entry points are defined in `tsup.config.ts` — one per subpath in the package.json `exports` map (`.`, `./migrate`, `./nats`, `./decimal`, `./drizzle-orm`, `./drizzle-pg-core`, `./xlsx`, `./lodash`, `./money`, `./icons`, `./catalog-resolver`, `./license`, `./cache`, `./email`). Heavy or optional dependencies (ioredis, @getbrevo/brevo, dinero.js, xlsx, nats, icon-names.json) stay off the main barrel — new modules with such deps get their own subpath.
+Entry points are defined in `tsup.config.ts` — one per subpath in the package.json `exports` map (`.`, `./migrate`, `./nats`, `./decimal`, `./drizzle-orm`, `./drizzle-pg-core`, `./xlsx`, `./lodash`, `./money`, `./icons`, `./cache`, `./email`). The package is generic — anything Vritti-specific (catalog snapshots and licensing,
+workspace NATS headers and roles, signed control-plane requests) lives in `@vritti/platform` (`../vritti-platform`);
+api-sdk offers the seams it plugs into (`NatsContextCodec` for `NatsClientModule.forRoot`, `createRpcContextDecorator`,
+`runMigrationsAndGrants`' `beforeMigrate` / `afterMigrate` hooks). Heavy or optional dependencies (ioredis, @getbrevo/brevo, dinero.js, xlsx, nats, icon-names.json) stay off the main barrel — new modules with such deps get their own subpath.
 
 ## Structure
 

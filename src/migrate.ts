@@ -1,2 +1,9 @@
 // Subpath entry: @vritti/api-sdk/migrate — DB migration + grants runner for release-phase one-shots.
-export { type MigrateRunnerOptions, prepareWorkspaceRoles, runMigrationsAndGrants } from './database/migrate-runner';
+export {
+  grantSchemaAccess,
+  type MigrateHookContext,
+  type MigrateRunnerOptions,
+  quoteIdent,
+  requiredEnv,
+  runMigrationsAndGrants,
+} from './database/migrate-runner';

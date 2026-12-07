@@ -2,8 +2,14 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import type { Pool as PgPool } from 'pg';
 import { Pool } from 'pg';
-import { WORKSPACE_PRIVILEGES_ROLE, WORKSPACE_ROLES } from './workspace-roles';
+
+export interface MigrateHookContext {
+  pool: PgPool;
+  schema: string;
+  appRole: string;
+}
 
 export interface MigrateRunnerOptions {
   migrationsFolder: string;
@@ -14,10 +20,14 @@ export interface MigrateRunnerOptions {
   // trigger functions, views. Re-applied in filename order on every deploy, so a dropped object
   // heals itself; drop the folder once Drizzle Kit manages these entities natively.
   objectsFolder?: string;
+  // Runs as the owner before the migrations, for what they rely on existing (roles a policy names)
+  beforeMigrate?: (context: MigrateHookContext) => Promise<void>;
+  // Runs as the owner after the migrations and the app role's grants, for further grants
+  afterMigrate?: (context: MigrateHookContext) => Promise<void>;
 }
 
 // Validates and quotes a Postgres identifier (role/schema names can't be bound as query params).
-function quoteIdent(name: string): string {
+export function quoteIdent(name: string): string {
   if (!/^[A-Za-z_][A-Za-z0-9_$]*$/.test(name)) {
     throw new Error(`Unsafe SQL identifier: ${name}`);
   }
@@ -25,7 +35,7 @@ function quoteIdent(name: string): string {
 }
 
 // Reads a required environment variable or throws.
-function requiredEnv(name: string): string {
+export function requiredEnv(name: string): string {
   const value = process.env[name];
   if (!value) {
     throw new Error(`${name} environment variable is required`);
@@ -55,57 +65,23 @@ async function applyObjects(pool: Pool, objectsFolder?: string): Promise<void> {
   }
 }
 
-// Creates a role that cannot log in, unless the server already has it (another service's runner may have made it)
-async function createRoleIfMissing(pool: Pool, name: string): Promise<void> {
-  const { rowCount } = await pool.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [name]);
-  if (rowCount) return;
-  try {
-    await pool.query(`CREATE ROLE ${quoteIdent(name)} NOLOGIN`);
-  } catch (error) {
-    // 42710 duplicate_object: made in between by a runner of another service
-    if ((error as { code?: string }).code !== '42710') throw error;
-  }
+// Grants a role a schema's tables, sequences and functions, and those the owner creates in it later; idempotent
+export async function grantSchemaAccess(pool: PgPool, schema: string, role: string): Promise<void> {
+  const quotedSchema = quoteIdent(schema);
+  const quotedRole = quoteIdent(role);
+  await pool.query(`
+      GRANT USAGE ON SCHEMA ${quotedSchema} TO ${quotedRole};
+      GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES   IN SCHEMA ${quotedSchema} TO ${quotedRole};
+      GRANT USAGE, SELECT                  ON ALL SEQUENCES IN SCHEMA ${quotedSchema} TO ${quotedRole};
+      GRANT EXECUTE                        ON ALL FUNCTIONS IN SCHEMA ${quotedSchema} TO ${quotedRole};
+      ALTER DEFAULT PRIVILEGES IN SCHEMA ${quotedSchema} GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES    TO ${quotedRole};
+      ALTER DEFAULT PRIVILEGES IN SCHEMA ${quotedSchema} GRANT USAGE, SELECT                  ON SEQUENCES TO ${quotedRole};
+      ALTER DEFAULT PRIVILEGES IN SCHEMA ${quotedSchema} GRANT EXECUTE                        ON FUNCTIONS TO ${quotedRole};
+    `);
 }
 
-// Makes the workspace roles once per server: each takes on the privileges role, and the app login may switch into each
-// (SET) without taking on its privileges or policies (INHERIT FALSE), so a policy written for a workspace role never
-// reaches a connection that did not switch. Runs before the migrations, since a policy names the roles it is for
-async function ensureWorkspaceRoles(pool: Pool, appRole: string): Promise<void> {
-  await createRoleIfMissing(pool, WORKSPACE_PRIVILEGES_ROLE);
-  for (const name of WORKSPACE_ROLES) {
-    await createRoleIfMissing(pool, name);
-    await pool.query(`GRANT ${quoteIdent(WORKSPACE_PRIVILEGES_ROLE)} TO ${quoteIdent(name)} WITH INHERIT TRUE`);
-    await pool.query(`GRANT ${quoteIdent(name)} TO ${quoteIdent(appRole)} WITH INHERIT FALSE, SET TRUE`);
-  }
-}
-
-// Makes the workspace roles for migrations applied outside runMigrationsAndGrants (drizzle-kit migrate run by hand), the
-// same way it does: as the owner, for the app login, both from the environment
-export async function prepareWorkspaceRoles(): Promise<void> {
-  const pool = new Pool({ connectionString: requiredEnv('PRIMARY_DB_DATABASE_DIRECT_URL'), max: 1 });
-  try {
-    await ensureWorkspaceRoles(pool, requiredEnv('PRIMARY_DB_USERNAME'));
-    console.log('[workspace-roles] ready');
-  } finally {
-    await pool.end();
-  }
-}
-
-// Grants a role the schema's tables, sequences and functions, and those the owner creates in it later
-function schemaGrantsSql(schema: string, role: string): string {
-  return `
-      GRANT USAGE ON SCHEMA ${schema} TO ${role};
-      GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES   IN SCHEMA ${schema} TO ${role};
-      GRANT USAGE, SELECT                  ON ALL SEQUENCES IN SCHEMA ${schema} TO ${role};
-      GRANT EXECUTE                        ON ALL FUNCTIONS IN SCHEMA ${schema} TO ${role};
-      ALTER DEFAULT PRIVILEGES IN SCHEMA ${schema} GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES    TO ${role};
-      ALTER DEFAULT PRIVILEGES IN SCHEMA ${schema} GRANT USAGE, SELECT                  ON SEQUENCES TO ${role};
-      ALTER DEFAULT PRIVILEGES IN SCHEMA ${schema} GRANT EXECUTE                        ON FUNCTIONS TO ${role};
-    `;
-}
-
-// Applies Drizzle migrations as the owner, then idempotently grants the runtime app role and the workspace roles schema
-// access.
+// Applies Drizzle migrations as the owner, then idempotently grants the runtime app role schema access; the hooks run
+// around them on the same owner connection
 export async function runMigrationsAndGrants(options: MigrateRunnerOptions): Promise<void> {
   const directUrl = requiredEnv('PRIMARY_DB_DATABASE_DIRECT_URL');
   const dbSchema = options.schema;
@@ -115,9 +91,10 @@ export async function runMigrationsAndGrants(options: MigrateRunnerOptions): Pro
   // Single connection as the owner role — runs both DDL and the grants below.
   const pool = new Pool({ connectionString: directUrl, max: 1 });
   const db = drizzle({ client: pool });
+  const hookContext: MigrateHookContext = { pool, schema: dbSchema, appRole };
 
   try {
-    await ensureWorkspaceRoles(pool, appRole);
+    await options.beforeMigrate?.(hookContext);
 
     console.log(`[migrate] applying migrations from ${options.migrationsFolder}`);
     await migrate(db, {
@@ -130,12 +107,10 @@ export async function runMigrationsAndGrants(options: MigrateRunnerOptions): Pro
     // than relying on ALTER DEFAULT PRIVILEGES ordering.
     await applyObjects(pool, options.objectsFolder);
 
-    const schema = quoteIdent(dbSchema);
-    console.log(`[migrate] granting ${dbSchema} privileges to ${appRole} and ${WORKSPACE_PRIVILEGES_ROLE}`);
+    console.log(`[migrate] granting ${dbSchema} privileges to ${appRole}`);
+    await grantSchemaAccess(pool, dbSchema, appRole);
 
-    // All statements are idempotent — safe on every deploy; ALTER DEFAULT PRIVILEGES auto-grants future objects.
-    await pool.query(schemaGrantsSql(schema, quoteIdent(appRole)));
-    await pool.query(schemaGrantsSql(schema, quoteIdent(WORKSPACE_PRIVILEGES_ROLE)));
+    await options.afterMigrate?.(hookContext);
 
     console.log('[migrate] done');
   } finally {

@@ -2,7 +2,7 @@ import { type DynamicModule, Global, Logger, Module, type OnModuleDestroy, type 
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import type { ClientProxy } from '@nestjs/microservices';
 import { ClientProxyFactory, Transport } from '@nestjs/microservices';
-import { NATS_CONTEXT_RESOLVER, NATS_MODULE_OPTIONS } from './constants';
+import { NATS_CONTEXT_CODEC, NATS_CONTEXT_RESOLVER, NATS_MODULE_OPTIONS } from './constants';
 import type {
   NatsMicroserviceModuleAsyncOptions,
   NatsModuleBaseOptions,
@@ -43,7 +43,7 @@ export class NatsClientModule implements OnModuleDestroy {
   }
 
   // Gateway mode — request-scoped, resolves context from the request via callback
-  static forRoot(asyncOptions: NatsRootModuleAsyncOptions): DynamicModule {
+  static forRoot<TContext>(asyncOptions: NatsRootModuleAsyncOptions<TContext>): DynamicModule {
     const optionsProvider: Provider = {
       provide: NATS_MODULE_OPTIONS,
       useFactory: asyncOptions.useFactory,
@@ -53,6 +53,12 @@ export class NatsClientModule implements OnModuleDestroy {
     const resolverProvider: Provider = {
       provide: NATS_CONTEXT_RESOLVER,
       useFactory: (options: NatsRootModuleOptions) => options.contextResolver,
+      inject: [NATS_MODULE_OPTIONS],
+    };
+
+    const codecProvider: Provider = {
+      provide: NATS_CONTEXT_CODEC,
+      useFactory: (options: NatsRootModuleOptions) => options.contextCodec,
       inject: [NATS_MODULE_OPTIONS],
     };
 
@@ -68,7 +74,7 @@ export class NatsClientModule implements OnModuleDestroy {
     return {
       module: NatsClientModule,
       imports: [ConfigModule, ...(asyncOptions.imports ?? [])],
-      providers: [optionsProvider, resolverProvider, clientsProvider, NatsClientService],
+      providers: [optionsProvider, resolverProvider, codecProvider, clientsProvider, NatsClientService],
       exports: [NatsClientService],
     };
   }
