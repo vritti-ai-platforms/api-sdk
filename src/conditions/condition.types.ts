@@ -35,6 +35,7 @@ export interface FilterCondition {
   field: string;
   operator: FilterOperator;
   value: string | number | string[] | FilterCurrencyValue;
+  preset?: string;
 }
 
 // True for a well-formed money amount: a three-letter currency code and a decimal amount string

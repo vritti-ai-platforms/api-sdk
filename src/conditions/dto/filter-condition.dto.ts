@@ -1,5 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsIn, IsString, MaxLength, ValidateBy } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsIn, IsOptional, IsString, MaxLength, ValidateBy } from 'class-validator';
 import {
   type FilterCondition,
   type FilterCurrencyValue,
@@ -55,4 +55,14 @@ export class FilterConditionDto implements FilterCondition {
   })
   @IsConditionValue()
   value: string | number | string[] | FilterCurrencyValue;
+
+  @ApiPropertyOptional({
+    description:
+      'The relative choice the value was resolved from (a date filter\'s this month or today), resolved again by the client when the saved state is read; filtering uses the value alone',
+    example: 'thisMonth',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  preset?: string;
 }

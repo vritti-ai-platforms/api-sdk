@@ -27,6 +27,13 @@ describe('context conditions in request bodies', () => {
     assert.deepEqual(JSON.parse(JSON.stringify(value.context)), [site, period, amount]);
   });
 
+  it("keeps a date filter's preset so it can roll over", () => {
+    const thisMonth = { ...period, preset: 'thisMonth' };
+    const { value, errors } = check(PatchTableStateDto, { tableSlug: 'prices', context: [thisMonth] });
+    assert.deepEqual(errors, []);
+    assert.deepEqual(JSON.parse(JSON.stringify(value.context)), [thisMonth]);
+  });
+
   it('accepts a table context patch', () => {
     assert.deepEqual(check(PatchTableStateDto, { tableSlug: 'prices', context: [site] }).errors, []);
   });
