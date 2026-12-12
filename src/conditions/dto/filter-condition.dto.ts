@@ -58,7 +58,7 @@ export class FilterConditionDto implements FilterCondition {
 
   @ApiPropertyOptional({
     description:
-      'The relative choice the value was resolved from (a date filter\'s this month or today), resolved again by the client when the saved state is read; filtering uses the value alone',
+      "The relative choice the value was resolved from (a date filter's this month or today), resolved again by the client when the saved state is read; filtering uses the value alone",
     example: 'thisMonth',
   })
   @IsOptional()

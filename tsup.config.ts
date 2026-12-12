@@ -15,6 +15,7 @@ export default defineConfig({
     pluralize: 'src/pluralize.ts',
     exceptions: 'src/exceptions/index.ts',
     money: 'src/money/index.ts',
+    ordering: 'src/ordering/index.ts',
     countries: 'src/countries/index.ts',
     // Dedicated entry so the large icon-names.json (~352KB) only loads via the
     // './icons' subpath, never bundled into the main barrel.
@@ -107,6 +108,9 @@ export default defineConfig({
     '@prisma/client',
     '@prisma/cloud-client',
   ],
+
+  // fractional-indexing ships as ES modules only; bundled so the CommonJS build never require()s it
+  noExternal: ['fractional-indexing'],
 
   // Platform configuration for Node.js
   platform: 'node',

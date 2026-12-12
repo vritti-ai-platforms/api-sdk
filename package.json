@@ -1,7 +1,7 @@
 {
   "name": "@vritti/api-sdk",
   "type": "module",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -114,6 +114,16 @@
       "require": {
         "types": "./dist/money.d.cts",
         "default": "./dist/money.cjs"
+      }
+    },
+    "./ordering": {
+      "import": {
+        "types": "./dist/ordering.d.ts",
+        "default": "./dist/ordering.js"
+      },
+      "require": {
+        "types": "./dist/ordering.d.cts",
+        "default": "./dist/ordering.cjs"
       }
     },
     "./pluralize": {
@@ -475,6 +485,7 @@
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.4",
     "fastify": "5.12.1",
+    "fractional-indexing": "3.4.0",
     "graphql": "16.14.2",
     "jsonwebtoken": "^9.0.3",
     "reflect-metadata": "^0.2.2",

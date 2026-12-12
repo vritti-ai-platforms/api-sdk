@@ -8,7 +8,17 @@ export {
   type SortCondition,
 } from './condition.types';
 export { MAX_CONDITION_VALUES, MAX_CONDITIONS, STATE_SLUG_MESSAGE, STATE_SLUG_PATTERN } from './condition-limits';
-export { conditionValue, conditionValues, lastPerField, mergeByField } from './condition-values';
+export {
+  conditionDay,
+  conditionDayRange,
+  conditionValue,
+  conditionValues,
+  type DayRange,
+  lastPerField,
+  mergeByField,
+  type TimelineDays,
+  timelineDays,
+} from './condition-values';
 export { compareCount } from './count.expression';
 export { FilterConditionDto } from './dto/filter-condition.dto';
 export {
