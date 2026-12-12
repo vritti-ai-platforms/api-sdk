@@ -37,6 +37,7 @@ export interface ConsumerOptions {
   orgId?: string;
   durable?: string;
   maxDeliver?: number;
+  retryDelaysMs?: number[];
   ackWaitMs?: number;
   maxMessages?: number;
   deliverPolicy?: DeliverPolicy;

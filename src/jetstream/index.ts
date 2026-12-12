@@ -2,6 +2,7 @@ export { AckPolicy, DeliverPolicy } from '@nats-io/jetstream';
 export {
   DEFAULT_ACK_WAIT_MS,
   DEFAULT_MAX_DELIVER,
+  DEFAULT_RETRY_DELAYS_MS,
   EVENTS_STREAM,
   JETSTREAM_CONNECTION,
   JETSTREAM_MODULE_OPTIONS,

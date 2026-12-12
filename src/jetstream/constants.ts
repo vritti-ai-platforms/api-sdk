@@ -6,7 +6,8 @@ export const EVENTS_STREAM = 'EVENTS';
 export const TERMINATED_STREAM = 'EVENTS_TERMINATED';
 export const TERMINATED_SUBJECT_PREFIX = 'terminated';
 
-export const DEFAULT_MAX_DELIVER = 6;
+export const DEFAULT_RETRY_DELAYS_MS: readonly number[] = [5_000, 30_000, 120_000, 600_000, 1_800_000, 3_600_000];
+export const DEFAULT_MAX_DELIVER = DEFAULT_RETRY_DELAYS_MS.length + 1;
 export const DEFAULT_ACK_WAIT_MS = 30_000;
 export const DEFAULT_MAX_ACK_PENDING = 100;
 // Handlers run one message at a time, and a message merely queued behind another still has its AckWait

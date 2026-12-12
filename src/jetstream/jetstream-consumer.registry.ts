@@ -6,8 +6,8 @@ import {
   CONSUMER_METADATA,
   DEFAULT_ACK_WAIT_MS,
   DEFAULT_MAX_ACK_PENDING,
-  DEFAULT_MAX_DELIVER,
   DEFAULT_MAX_MESSAGES,
+  DEFAULT_RETRY_DELAYS_MS,
   EVENTS_STREAM,
   JETSTREAM_CONNECTION,
   JETSTREAM_MODULE_OPTIONS,
@@ -39,11 +39,18 @@ function isAlreadyExists(message: string): boolean {
   return message.includes('already exists') || message.includes('consumer name already in use');
 }
 
+// Picks how long a failed delivery waits before the next one, holding at the last wait once the list runs out
+function retryDelayOf(registration: Registration, deliveryCount: number): number {
+  const delays = registration.retryDelaysMs;
+  return delays[Math.min(deliveryCount, delays.length) - 1] ?? 0;
+}
+
 interface Registration {
   durable: string;
   filter: string;
   ackWaitMs: number;
   maxDeliver: number;
+  retryDelaysMs: readonly number[];
   maxMessages: number;
   deliverPolicy: DeliverPolicy;
   handler: MessageHandler;
@@ -94,11 +101,13 @@ export class JetStreamConsumerRegistry implements OnApplicationBootstrap, OnAppl
         if (!options) continue;
 
         const label = `${wrapper.name}.${method}`;
+        const retryDelaysMs = options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
         registrations.push({
           label,
           filter: filterSubject(options),
           ackWaitMs: options.ackWaitMs ?? DEFAULT_ACK_WAIT_MS,
-          maxDeliver: options.maxDeliver ?? DEFAULT_MAX_DELIVER,
+          retryDelaysMs,
+          maxDeliver: options.maxDeliver ?? retryDelaysMs.length + 1,
           maxMessages: options.maxMessages ?? DEFAULT_MAX_MESSAGES,
           // Only ever read when the durable is first created: a handler added to a running deployment
           // starts at the live edge instead of replaying however many days the stream still holds
@@ -208,7 +217,7 @@ export class JetStreamConsumerRegistry implements OnApplicationBootstrap, OnAppl
         await this.terminate(registration, message, reason);
         return;
       }
-      message.nak();
+      message.nak(retryDelayOf(registration, context.deliveryCount));
     } finally {
       clearInterval(working);
     }
