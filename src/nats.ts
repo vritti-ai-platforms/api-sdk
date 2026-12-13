@@ -2,6 +2,7 @@
 
 // RPC exception filter (microservice side) — moved out of the main filters barrel
 export { RpcProblemExceptionFilter } from './filters/rpc-problem-exception.filter';
+export { DiscriminatedPayload } from './nats/decorators/discriminated-payload.decorator';
 export { createRpcContextDecorator } from './nats/decorators/rpc-context.decorator';
 export { SelectModePayload } from './nats/decorators/select-mode-payload.decorator';
 export type {

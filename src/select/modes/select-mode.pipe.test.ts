@@ -62,7 +62,7 @@ describe('SelectModePipe', () => {
 
   it('rejects an unknown mode, naming the ones the select offers', async () => {
     await assert.rejects(new SelectModePipe(modes, true).transform({ mode: 'cheap' }), (error: unknown) =>
-      /Unknown mode 'cheap'; this select offers plain, priced/.test(problemOf(error).detail),
+      /Unknown mode 'cheap'; expected one of plain, priced/.test(problemOf(error).detail),
     );
   });
 

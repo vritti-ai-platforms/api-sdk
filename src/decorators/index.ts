@@ -10,6 +10,13 @@ export {
   DOTTED_CODE_PATTERN,
   DOTTED_CODE_PATTERN_SOURCE,
 } from './code-pattern';
+export { ApiDiscriminatedBody, DiscriminatedBody } from './discriminated/discriminated-body.decorator';
+export {
+  type DiscriminatedOf,
+  type DiscriminatedSubTypes,
+  DiscriminatorPipe,
+  type DiscriminatorPipeOptions,
+} from './discriminated/discriminator.pipe';
 export { IsCode } from './is-code.decorator';
 export { IsDateTime } from './is-date-time.decorator';
 export { Trim, type TrimOptions } from './trim.decorator';
