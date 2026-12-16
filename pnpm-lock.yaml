@@ -23,6 +23,9 @@ importers:
       '@nats-io/transport-node':
         specifier: ^3.4.0
         version: 3.4.0
+      '@vritti/country-rules':
+        specifier: ^0.1.0
+        version: 0.1.0
       decimal.js:
         specifier: ^10.6.0
         version: 10.6.0
@@ -1217,6 +1220,9 @@ packages:
   '@typespec/ts-http-runtime@0.3.2':
     resolution: {integrity: sha512-IlqQ/Gv22xUC1r/WQm4StLkYQmaaTsXAhUVsNE0+xiyf0yRFiH5++q78U3bw6bLKDCTmh0uqKB9eG9+Bt75Dkg==}
     engines: {node: '>=20.0.0'}
+
+  '@vritti/country-rules@0.1.0':
+    resolution: {integrity: sha512-GD3TPxpfUasA1wOWJUlCTG/c19hc1fEDraTPLqllZ1IS/P0eAjPMMdhpTJLTGhuXMxIBkTtDAH1jkYGbBqtQ6Q==}
 
   '@whatwg-node/promise-helpers@1.3.2':
     resolution: {integrity: sha512-Nst5JdK47VIl9UcGwtv2Rcgyn5lWtZ0/mhRQ4G8NN2isxpq2TO30iqHzmwoJycjWuyUfg3GFXqP/gFHXeV57IA==}
@@ -3582,6 +3588,8 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
     optional: true
+
+  '@vritti/country-rules@0.1.0': {}
 
   '@whatwg-node/promise-helpers@1.3.2':
     dependencies:

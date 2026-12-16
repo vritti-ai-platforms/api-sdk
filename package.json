@@ -146,6 +146,26 @@
         "default": "./dist/countries.cjs"
       }
     },
+    "./address": {
+      "import": {
+        "types": "./dist/address.d.ts",
+        "default": "./dist/address.js"
+      },
+      "require": {
+        "types": "./dist/address.d.cts",
+        "default": "./dist/address.cjs"
+      }
+    },
+    "./identifiers": {
+      "import": {
+        "types": "./dist/identifiers.d.ts",
+        "default": "./dist/identifiers.js"
+      },
+      "require": {
+        "types": "./dist/identifiers.d.cts",
+        "default": "./dist/identifiers.cjs"
+      }
+    },
     "./icons": {
       "import": {
         "types": "./dist/icons.d.ts",
@@ -408,6 +428,7 @@
     "@modelcontextprotocol/sdk": "1.30.0",
     "@nats-io/jetstream": "^3.4.0",
     "@nats-io/transport-node": "^3.4.0",
+    "@vritti/country-rules": "^0.1.0",
     "decimal.js": "^10.6.0",
     "dinero.js": "2.0.2",
     "drizzle-orm": "1.0.0-rc.3",
