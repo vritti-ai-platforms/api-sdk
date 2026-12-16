@@ -22,9 +22,12 @@ export default defineConfig({
     // Dedicated entry so the large icon-names.json (~352KB) only loads via the
     // './icons' subpath, never bundled into the main barrel.
     icons: 'src/icons/index.ts',
-    signing: 'src/signing/index.ts',
     cache: 'src/cache/index.ts',
     email: 'src/email/index.ts',
+    crypto: 'src/crypto/index.ts',
+    // argon2 and libsodium-wrappers are optional peers, so each gets its own entry
+    'crypto/password': 'src/crypto/password/index.ts',
+    'crypto/seal': 'src/crypto/seal/index.ts',
     jetstream: 'src/jetstream/index.ts',
     auth: 'src/auth/index.ts',
     context: 'src/context/index.ts',

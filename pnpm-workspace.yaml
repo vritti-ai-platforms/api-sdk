@@ -1,6 +1,12 @@
+# our own packages install the moment they are published
+minimumReleaseAgeExclude:
+  - '@vritti/*'
+
 allowBuilds:
   # telemetry only — nothing depends on it running
   '@scarf/scarf': false
+  # ships prebuilt binaries; its install script only compiles when none fits the platform
+  argon2: false
   '@swc/core': true
   # required: tsup's bundler; its postinstall links the platform binary
   esbuild: true

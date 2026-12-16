@@ -1,7 +1,8 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 import { canonicalStringify } from './canonical';
-import { generateSigningKeyPair, signDocument, verifyDocument } from './document';
+import { generateEd25519KeyPair } from './ed25519';
+import { signDocument, verifyDocument } from './signed-document';
 
 describe('canonicalStringify', () => {
   it('is invariant to object key order, recursively', () => {
@@ -20,7 +21,7 @@ describe('canonicalStringify', () => {
 });
 
 describe('sign/verify', () => {
-  const { privateKey, publicKey } = generateSigningKeyPair();
+  const { privateKey, publicKey } = generateEd25519KeyPair();
 
   it('roundtrips: signed document verifies against the public key', () => {
     const doc = signDocument({ orgId: 'org-1', planCode: 'PRO' }, privateKey);
@@ -40,7 +41,7 @@ describe('sign/verify', () => {
   });
 
   it('fails against a different public key', () => {
-    const other = generateSigningKeyPair();
+    const other = generateEd25519KeyPair();
     const doc = signDocument({ orgId: 'org-1' }, privateKey);
     assert.equal(verifyDocument(doc, other.publicKey), false);
   });

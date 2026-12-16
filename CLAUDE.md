@@ -34,10 +34,10 @@ See `.claude/rules/error-handling.md`. Exceptions use `ProblemOptions`:
 
 ### Build Output
 
-Entry points are defined in `tsup.config.ts` — one per subpath in the package.json `exports` map (`.`, `./migrate`, `./nats`, `./decimal`, `./drizzle-orm`, `./drizzle-pg-core`, `./xlsx`, `./lodash`, `./money`, `./ordering`, `./icons`, `./cache`, `./email`). The package is generic — anything Vritti-specific (catalog snapshots and licensing,
+Entry points are defined in `tsup.config.ts` — one per subpath in the package.json `exports` map (`.`, `./migrate`, `./nats`, `./decimal`, `./drizzle-orm`, `./drizzle-pg-core`, `./xlsx`, `./lodash`, `./money`, `./ordering`, `./icons`, `./cache`, `./email`, `./crypto`, `./crypto/password`, `./crypto/seal`). The package is generic — anything Vritti-specific (catalog snapshots and licensing,
 workspace NATS headers and roles, signed control-plane requests) lives in `@vritti/platform` (`../vritti-platform`);
 api-sdk offers the seams it plugs into (`NatsContextCodec` for `NatsClientModule.forRoot`, `createRpcContextDecorator`,
-`runMigrationsAndGrants`' `beforeMigrate` / `afterMigrate` hooks). Heavy or optional dependencies (ioredis, @getbrevo/brevo, dinero.js, xlsx, nats, icon-names.json) stay off the main barrel — new modules with such deps get their own subpath.
+`runMigrationsAndGrants`' `beforeMigrate` / `afterMigrate` hooks). Heavy or optional dependencies (ioredis, @getbrevo/brevo, dinero.js, xlsx, nats, icon-names.json, argon2, libsodium-wrappers) stay off the main barrel — new modules with such deps get their own subpath.
 
 ## Structure
 
@@ -50,10 +50,25 @@ src/
 ├── exceptions/      # RFC 9457 exception classes + HttpExceptionFilter
 ├── guards/          # Auth guards
 ├── brevo/           # Email service (Brevo)
+├── crypto/          # Encryption, hashing, HMAC, random codes, Ed25519, signed documents; password (argon2), seal (libsodium)
 ├── ordering/        # Order keys (fractional-indexing, bundled): moves, over-time order, re-spacing, order_key SQL
 ├── redis/           # Redis module
 └── index.ts         # Main barrel export
 ```
+
+## Crypto (`@vritti/api-sdk/crypto`)
+
+Every service hashes, signs and encrypts through this subpath; never call `node:crypto` for these directly.
+
+- **`crypto`** (node:crypto only): `encryptValue` / `decryptValue` (AES-256-GCM, key = sha256 of the secret, stored
+  as base64(iv ‖ tag ‖ ciphertext)), `sha256` / `sha512`, `hmacSha256`, `safeEqual`, `signToken` /
+  `verifySignedToken`, `randomToken` / `randomCode` (`crypto.randomInt`) / `randomHexCode`, `ed25519Sign` /
+  `ed25519Verify` / `generateEd25519KeyPair`, `signDocument` / `verifyDocument` (Ed25519 over `canonicalStringify`).
+  `CryptoModule.forRoot()` gives a global `CryptoService` that reads `ENCRYPTION_KEY` and `HMAC_KEY` (or the names
+  passed) on first use, so a service only needs the keys it uses.
+- **`crypto/password`** (optional peer `argon2`): `hashPassword` / `verifyPassword`, argon2id for passwords, OTPs
+  and backup codes. There is no bcrypt; a non-argon2 hash never matches.
+- **`crypto/seal`** (optional peer `libsodium-wrappers`): `sealAnonymous` (crypto_box_seal).
 
 ## Ordering (`@vritti/api-sdk/ordering`)
 

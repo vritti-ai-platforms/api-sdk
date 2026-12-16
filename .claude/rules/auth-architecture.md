@@ -9,7 +9,7 @@ paths:
 These are established facts. Do NOT change these patterns without explicit approval.
 
 ## Password & Encryption
-- Password hashing: **Argon2id** via EncryptionService (NOT bcrypt)
+- Password hashing: **Argon2id** via `@vritti/api-sdk/crypto/password` (NOT bcrypt — a bcrypt hash never matches)
 
 ## Sessions & Tokens
 - Token recovery: `GET /cloud-api/auth/token` (NOT POST)

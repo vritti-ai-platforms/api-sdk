@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CacheService } from '@vritti/api-sdk/cache';
+import { sha256 } from '../../../crypto/hashing';
 import { BadRequestException, ConflictException, NotFoundException } from '../../../exceptions';
 import type { DataTableViewRecord } from '../../schema/data-table-views.table';
 import { DataTableViewDto } from '../dto/entity/data-table-view.dto';
@@ -11,7 +11,7 @@ import { DataTableViewsRepository } from '../repositories/data-table-views.repos
 
 // Computes a deterministic SHA-256 checksum of a value for equality comparison
 function computeChecksum(value: unknown): string {
-  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  return sha256(JSON.stringify(value));
 }
 
 @Injectable()

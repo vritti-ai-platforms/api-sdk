@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { hmacSha256, safeEqual } from '../../crypto/hashing';
 import { InvalidCursorException } from '../../exceptions';
 
 type SerializedValue = { __t: 'date'; v: string } | string | number | boolean | null;
@@ -11,7 +11,7 @@ interface CursorEnvelope {
 const CURSOR_SECRET = process.env.KEYSET_CURSOR_SECRET ?? 'vritti-dev-insecure-keyset-secret';
 
 function sign(body: string): string {
-  return createHmac('sha256', CURSOR_SECRET).update(body).digest('base64url');
+  return hmacSha256(CURSOR_SECRET, body, 'base64url');
 }
 
 export class CursorCodec {
@@ -36,9 +36,7 @@ export class CursorCodec {
     const mac = cursor.slice(dot + 1);
 
     // Integrity: constant-time compare against the recomputed HMAC.
-    const macBuf = Buffer.from(mac, 'base64url');
-    const expBuf = Buffer.from(sign(body), 'base64url');
-    if (macBuf.length !== expBuf.length || !timingSafeEqual(macBuf, expBuf)) {
+    if (!safeEqual(mac, sign(body))) {
       throw new InvalidCursorException('Pagination cursor failed its integrity check.');
     }
 

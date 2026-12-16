@@ -1,7 +1,7 @@
 {
   "name": "@vritti/api-sdk",
   "type": "module",
-  "version": "0.7.6",
+  "version": "0.7.7",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -176,16 +176,6 @@
         "default": "./dist/icons.cjs"
       }
     },
-    "./signing": {
-      "import": {
-        "types": "./dist/signing.d.ts",
-        "default": "./dist/signing.js"
-      },
-      "require": {
-        "types": "./dist/signing.d.cts",
-        "default": "./dist/signing.cjs"
-      }
-    },
     "./cache": {
       "import": {
         "types": "./dist/cache.d.ts",
@@ -204,6 +194,36 @@
       "require": {
         "types": "./dist/email.d.cts",
         "default": "./dist/email.cjs"
+      }
+    },
+    "./crypto": {
+      "import": {
+        "types": "./dist/crypto.d.ts",
+        "default": "./dist/crypto.js"
+      },
+      "require": {
+        "types": "./dist/crypto.d.cts",
+        "default": "./dist/crypto.cjs"
+      }
+    },
+    "./crypto/password": {
+      "import": {
+        "types": "./dist/crypto/password.d.ts",
+        "default": "./dist/crypto/password.js"
+      },
+      "require": {
+        "types": "./dist/crypto/password.d.cts",
+        "default": "./dist/crypto/password.cjs"
+      }
+    },
+    "./crypto/seal": {
+      "import": {
+        "types": "./dist/crypto/seal.d.ts",
+        "default": "./dist/crypto/seal.js"
+      },
+      "require": {
+        "types": "./dist/crypto/seal.d.cts",
+        "default": "./dist/crypto/seal.cjs"
       }
     },
     "./jetstream": {
@@ -453,10 +473,12 @@
     "@nestjs/jwt": "^12.0.0",
     "@nestjs/microservices": "^12.0.0",
     "@nestjs/swagger": "^12.0.0",
+    "argon2": ">=0.41.0",
     "class-transformer": "^0.5.0",
     "class-validator": "^0.14.0",
     "fastify": "^5.12.1",
     "graphql": "^16.14.2",
+    "libsodium-wrappers": "^0.8.0",
     "reflect-metadata": "^0.2.0",
     "rxjs": "^7.8.0"
   },
@@ -484,6 +506,12 @@
     },
     "graphql": {
       "optional": true
+    },
+    "argon2": {
+      "optional": true
+    },
+    "libsodium-wrappers": {
+      "optional": true
     }
   },
   "devDependencies": {
@@ -503,12 +531,14 @@
     "@types/lodash": "^4.17.25",
     "@types/node": "^24.13.3",
     "@types/pg": "^8.23.1",
+    "argon2": "^0.45.3",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.4",
     "fastify": "5.12.1",
     "fractional-indexing": "3.4.0",
     "graphql": "16.14.2",
     "jsonwebtoken": "^9.0.3",
+    "libsodium-wrappers": "^0.8.4",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "tsup": "^8.5.1",
