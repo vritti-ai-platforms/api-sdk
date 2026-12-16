@@ -17,7 +17,7 @@ export default defineConfig({
     money: 'src/money/index.ts',
     ordering: 'src/ordering/index.ts',
     countries: 'src/countries/index.ts',
-    address: 'src/address.ts',
+    address: 'src/address/index.ts',
     identifiers: 'src/identifiers.ts',
     // Dedicated entry so the large icon-names.json (~352KB) only loads via the
     // './icons' subpath, never bundled into the main barrel.

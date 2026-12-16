@@ -1,7 +1,7 @@
 {
   "name": "@vritti/api-sdk",
   "type": "module",
-  "version": "0.7.4",
+  "version": "0.7.6",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -428,7 +428,7 @@
     "@modelcontextprotocol/sdk": "1.30.0",
     "@nats-io/jetstream": "^3.4.0",
     "@nats-io/transport-node": "^3.4.0",
-    "@vritti/country-rules": "^0.1.0",
+    "@vritti/country-rules": "^0.1.1",
     "decimal.js": "^10.6.0",
     "dinero.js": "2.0.2",
     "drizzle-orm": "1.0.0-rc.3",
