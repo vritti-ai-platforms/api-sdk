@@ -8,12 +8,16 @@ import { RedisCacheProvider } from './providers/redis.provider';
 export interface CacheModuleOptions {
   driver?: 'redis' | 'lru';
   lru?: LruCacheOptions;
+  // Registers the module once for the whole app: every module injects the same CacheService without importing it
+  global?: boolean;
 }
 
 // biome-ignore lint/suspicious/noExplicitAny: NestJS async factory injects/imports are heterogeneous
 type AnyList = any[];
 
 export interface CacheModuleAsyncOptions {
+  // Registers the module once for the whole app: every module injects the same CacheService without importing it
+  global?: boolean;
   imports?: AnyList;
   inject?: AnyList;
   useFactory: (...args: AnyList) => CacheModuleOptions | Promise<CacheModuleOptions>;
@@ -32,10 +36,12 @@ export interface CacheModuleAsyncOptions {
   exports: [RedisCacheProvider, CACHE_PROVIDER, CacheService],
 })
 export class CacheModule {
-  // Selects the backing provider; each import gets its own CacheService bound to the chosen driver
+  // Selects the backing provider; each import gets its own CacheService bound to the chosen driver, or one for the whole
+  // app with global
   static forRoot(options: CacheModuleOptions = {}): DynamicModule {
     if (options.driver === 'lru') {
       return {
+        global: options.global ?? false,
         module: CacheModule,
         providers: [
           { provide: LRU_CACHE_OPTIONS, useValue: options.lru ?? {} },
@@ -47,6 +53,7 @@ export class CacheModule {
       };
     }
     return {
+      global: options.global ?? false,
       module: CacheModule,
       imports: [ConfigModule],
       providers: [RedisCacheProvider, { provide: CACHE_PROVIDER, useExisting: RedisCacheProvider }, CacheService],
@@ -62,6 +69,7 @@ export class CacheModule {
       inject: options.inject ?? [],
     };
     return {
+      global: options.global ?? false,
       module: CacheModule,
       imports: [ConfigModule, ...(options.imports ?? [])],
       providers: [
